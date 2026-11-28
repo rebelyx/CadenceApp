@@ -21,7 +21,7 @@ Source-of-truth map:
 | 0 Skeleton / modular SPM | built | `Packages/CadenceKit` (CoreDomain, CoreAudioEngine, CoreNetworking, CoreCache, FeatureLibrary, FeaturePlayer, FeatureReels); `AppComposer` is the composition root |
 | 1 Audio engine | built | `AVEngineAudioPlayer`, `AudioSessionInterruptionCoordinator` (interruption + route change) |
 | 2 Chunked streaming + weak network | built | `StreamingAudioEnginePlayer` (`.dataRendered`, N+2 prefetch), simulated CDN via `URLProtocol`, retry/backoff, `LRUChunkCache` |
-| 3 Playback queue | built | `PlaybackQueue` (keyed by `currentSongID`), `QueueReducer`, `QueueStore`, `QueueView` |
+| 3 Playback queue | built | `PlaybackQueue` (keyed by `currentSongID`; `applying(_ action:)` is the only mutation entry), `QueueAction`, `QueueStore`, `QueueView` |
 | 3.5 Carousel | built, inline | `CarouselView` is embedded in `PlayerView`'s cover slot: no push, no extra screen. 220ms debounce via `.task(id:)`. Edge-swipe-vs-back arbitration was dropped on purpose |
 | 4 Catalog + async images + cancellation | built | `LibraryView`/`LibraryViewModel`, `.task(id:)` cancellation, `CachingImageFetcher`, `DiskSongCatalogCache` |
 | 5 Instruments (leaks + jank) | done on simulator | one leak and one jank found, fixed, before/after recorded: `docs/perf/README.md`. Animation Hitches and the Leaks cycle view need a real device |

@@ -2,17 +2,16 @@ import Foundation
 
 /// `currentSongID` is the single source of truth for "what's playing" — `currentIndex` is
 /// always recomputed from it, never stored, so reordering or deleting *other* songs can never
-/// leave "current" pointing at the wrong entry. See `QueueReducer` for the mutation logic.
+/// leave "current" pointing at the wrong entry. `applying(_:)` is the only way to change it.
 ///
 /// **Queue 概念 / "queue" here is a domain concept, not the data-structure kind**: 这里的
 /// "queue"不是教科书里"先进先出"的 FIFO 队列（`nextSong`/`previousSong` 能双向移动，`shuffle`
 /// 能整个打乱顺序，跟 FIFO 的语义完全不沾边）——它就是播放器 App 里"播放列表 + 当前播到哪首"这个
 /// 领域概念，业界都叫它 Playback Queue（Spotify/Apple Music 的"接下来播放"就是这个）。真正值得
 /// 学的是这个类型本身的设计：只暴露只读计算属性（`currentSong`/`nextSong`/`previousSong`）给
-/// 外部读，所有会改变状态的操作都是 `mutating func`、且标了非 `public`（只有同文件的
-/// `QueueReducer` 能调）——外部世界只能通过 `QueueReducer.reduce(_:_:)` 传一个 `QueueAction`
-/// 进来改状态，不能直接摆弄 `songs`/`currentSongID`，这是下面 `QueueReducer.swift` 里
-/// Redux 风格单向数据流的另一半。
+/// 外部读，所有会改变状态的操作都是 `private mutating func`（只有这个类型自己能调）——外部世界
+/// 只能通过 `applying(_:)` 传一个 `QueueAction` 进来得到新状态，不能直接摆弄
+/// `songs`/`currentSongID`/`repeatMode`，这就是 Redux 风格单向数据流（见 `QueueAction.swift`）。
 public struct PlaybackQueue: Sendable, Equatable {
     public enum RepeatMode: Sendable, Equatable {
         case off
@@ -22,7 +21,7 @@ public struct PlaybackQueue: Sendable, Equatable {
 
     public private(set) var songs: [Song]
     public private(set) var currentSongID: String?
-    public var repeatMode: RepeatMode
+    public private(set) var repeatMode: RepeatMode
 
     public init(songs: [Song] = [], currentSongID: String? = nil, repeatMode: RepeatMode = .off) {
         self.songs = songs
@@ -63,27 +62,63 @@ public struct PlaybackQueue: Sendable, Equatable {
         return repeatMode == .repeatAll && !songs.isEmpty ? songs.last : nil
     }
 
-    // MARK: - Mutations (called only by QueueReducer, kept internal to this file's authority)
+    // MARK: - The single entry point for change
 
-    mutating func setSongs(_ newSongs: [Song], startingAt songID: String?) {
+    /// Returns the queue after `action`, leaving `self` untouched. A value type plus a
+    /// non-mutating method is already the pure `(State, Action) -> State` function a reducer
+    /// is; `QueueStore.send(_:)` just stores the result.
+    public func applying(_ action: QueueAction) -> PlaybackQueue {
+        var queue = self
+        switch action {
+        case let .setSongs(songs, startingAt):
+            queue.setSongs(songs, startingAt: startingAt)
+        case let .selectSong(id):
+            queue.select(songID: id)
+        case .next:
+            queue.advanceToNext()
+        case .previous:
+            queue.advanceToPrevious()
+        case let .remove(id):
+            queue.remove(songID: id)
+        case let .move(fromOffsets, toOffset):
+            queue.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        case .shuffle:
+            queue.songs.shuffle()
+        case .cycleRepeatMode:
+            queue.repeatMode = Self.repeatMode(after: queue.repeatMode)
+        }
+        return queue
+    }
+
+    private static func repeatMode(after mode: RepeatMode) -> RepeatMode {
+        switch mode {
+        case .off: .repeatAll
+        case .repeatAll: .repeatOne
+        case .repeatOne: .off
+        }
+    }
+
+    // MARK: - Mutations (private: only `applying(_:)` calls these)
+
+    private mutating func setSongs(_ newSongs: [Song], startingAt songID: String?) {
         songs = newSongs
         currentSongID = songID ?? newSongs.first?.id
     }
 
-    mutating func select(songID: String) {
+    private mutating func select(songID: String) {
         guard songs.contains(where: { $0.id == songID }) else { return }
         currentSongID = songID
     }
 
-    mutating func advanceToNext() {
+    private mutating func advanceToNext() {
         currentSongID = nextSong?.id
     }
 
-    mutating func advanceToPrevious() {
+    private mutating func advanceToPrevious() {
         currentSongID = previousSong?.id ?? currentSongID
     }
 
-    mutating func remove(songID: String) {
+    private mutating func remove(songID: String) {
         let wasCurrent = songID == currentSongID
         let removedIndex = songs.firstIndex { $0.id == songID }
         songs.removeAll { $0.id == songID }
@@ -99,7 +134,7 @@ public struct PlaybackQueue: Sendable, Equatable {
         currentSongID = songs[successorIndex].id
     }
 
-    mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+    private mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         // `Array.move(fromOffsets:toOffset:)` is a SwiftUI extension — CoreDomain imports
         // nothing but Foundation, so the same List.onMove algorithm is reimplemented here.
         let itemsToMove = source.map { songs[$0] }
@@ -112,11 +147,5 @@ public struct PlaybackQueue: Sendable, Equatable {
         // song's new position next time it's read.
     }
 
-    mutating func shuffle() {
-        songs.shuffle()
-    }
 
-    mutating func setRepeatMode(_ mode: RepeatMode) {
-        repeatMode = mode
-    }
 }
