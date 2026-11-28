@@ -65,9 +65,8 @@ public final class AVEngineAudioPlayer: AudioEnginePlaying, PlaybackRateControll
         audioFile = file
         sampleRate = file.processingFormat.sampleRate
         seekOffsetFrames = 0
-        state.duration = Double(file.length) / sampleRate
-        state.currentTime = 0
-        state.isPlaying = false
+        // One assignment, not three: see `PlaybackState`'s note on publishing whole snapshots.
+        state = PlaybackState(isPlaying: false, currentTime: 0, duration: Double(file.length) / sampleRate)
         scheduleFromCurrentOffset()
     }
 
@@ -139,8 +138,7 @@ public final class AVEngineAudioPlayer: AudioEnginePlaying, PlaybackRateControll
         // seek()/stop() bump scheduleGeneration; a completion from a segment that was cut
         // short by a seek must not be mistaken for the track finishing naturally.
         guard generation == scheduleGeneration else { return }
-        state.isPlaying = false
-        state.currentTime = state.duration
+        state = PlaybackState(isPlaying: false, currentTime: state.duration, duration: state.duration)
         progressTimer?.invalidate()
     }
 

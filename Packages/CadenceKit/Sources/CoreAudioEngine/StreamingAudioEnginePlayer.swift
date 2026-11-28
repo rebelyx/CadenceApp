@@ -80,8 +80,12 @@ public final class StreamingAudioEnginePlayer: AudioEnginePlaying {
         seekBaseFrames = 0
         highestScheduledIndex = -1
         scheduleGeneration += 1
-        state.duration = Double(fetchedDescriptor.totalFrameCount) / fetchedDescriptor.sampleRate
-        state.currentTime = 0
+        // One assignment, not two: see `PlaybackState`'s note on publishing whole snapshots.
+        state = PlaybackState(
+            isPlaying: state.isPlaying,
+            currentTime: 0,
+            duration: Double(fetchedDescriptor.totalFrameCount) / fetchedDescriptor.sampleRate
+        )
         await scheduleAhead(from: 0)
     }
 
@@ -207,8 +211,7 @@ public final class StreamingAudioEnginePlayer: AudioEnginePlaying {
     private func handleChunkFinished(index: Int, generation: Int) {
         guard generation == scheduleGeneration, let descriptor else { return }
         if index >= descriptor.chunkCount - 1 {
-            state.isPlaying = false
-            state.currentTime = state.duration
+            state = PlaybackState(isPlaying: false, currentTime: state.duration, duration: state.duration)
             progressTimer?.invalidate()
             return
         }

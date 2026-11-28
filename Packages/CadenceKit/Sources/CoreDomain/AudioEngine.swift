@@ -45,6 +45,13 @@ public protocol PlaybackRateControlling: AnyObject {
 /// `AsyncStream` 用 `for await` 消费，`CurrentValueSubject` 用 `.sink`/`@Published` 消费。
 /// `.bufferingNewest(1)`（两个引擎的 `init()` 里都设了）就是在做 `CurrentValueSubject` 天生就有
 /// 的"只关心最新一份，不用把每一次中间状态都攒起来重放"的语义。
+///
+/// **整份快照一次发布 / publish whole snapshots, never field by field**: 引擎用
+/// `didSet { continuation.yield(state) }` 广播，所以每改一个字段就会发一份快照。一次改多个字段时
+/// 如果逐个赋值，中间那几份快照就是"半新半旧"的（torn state）：真实出过的 bug 是换歌时先写新歌的
+/// `duration`、后清零 `currentTime`，中间那一份是"没在播、当前 170 秒、总长 153 秒"，
+/// `PlayerViewModel` 据此判断"播完了"，又跳了一首。规则：要同时改两个以上字段，就构造一个新的
+/// `PlaybackState` 一次赋值。
 public struct PlaybackState: Sendable, Equatable {
     public var isPlaying: Bool
     public var currentTime: TimeInterval
