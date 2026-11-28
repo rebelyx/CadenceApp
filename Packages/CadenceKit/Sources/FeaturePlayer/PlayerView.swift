@@ -11,8 +11,10 @@ import SwiftUI
 // 就调用 ViewModel 的 `crossfadeToCurrentQueueSong`——但这份"粘合逻辑"只活在 View 里，两个
 // 状态源互相之间从未直接引用对方（`PlayerViewModel` 不 import `QueueStore` 的类型，反之亦然）。
 public struct PlayerView: View {
-    @State private var viewModel: PlayerViewModel
-    @Bindable private var queueStore: QueueStore
+    /// Plain references: both are created once by the app and only observed here (see
+    /// `LibraryView` for why not `@State`). `@Bindable` would only be needed for `$` bindings.
+    private let viewModel: PlayerViewModel
+    private let queueStore: QueueStore
     private let carouselImageFetcher: any ImageFetching
     @State private var isShowingQueue = false
 
@@ -21,7 +23,7 @@ public struct PlayerView: View {
         queueStore: QueueStore,
         carouselImageFetcher: any ImageFetching
     ) {
-        _viewModel = State(wrappedValue: viewModel)
+        self.viewModel = viewModel
         self.queueStore = queueStore
         self.carouselImageFetcher = carouselImageFetcher
     }
@@ -52,12 +54,6 @@ public struct PlayerView: View {
             .sheet(isPresented: $isShowingQueue) {
                 QueueView(queueStore: queueStore)
             }
-        }
-        .onAppear {
-            // Set once — PlayerViewModel doesn't know about QueueStore, so the "what happens
-            // when a song finishes" policy is wired here, not inside the view model.
-            guard viewModel.onPlaybackFinished == nil else { return }
-            viewModel.onPlaybackFinished = { queueStore.send(.next) }
         }
         .task(id: queueStore.queue.currentSong?.id) {
             guard let song = queueStore.queue.currentSong else { return }

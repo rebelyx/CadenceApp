@@ -49,11 +49,8 @@ enum AppComposer {
     /// Registers every bundled song/cover with the simulated CDN and injects a modest
     /// weak-network profile — idempotent, safe to call from both composer methods since
     /// whichever screen builds first will do it for both.
-    private static var didRegisterAssets = false
 
-    private static func registerAssetsOnce() {
-        guard !didRegisterAssets else { return }
-        didRegisterAssets = true
+    private static func registerAssets() {
 
         var songs: [Song] = []
         for entry in catalogEntries {
@@ -77,8 +74,28 @@ enum AppComposer {
         )
     }
 
-    static func makeLibraryViewModel() -> LibraryViewModel {
-        registerAssetsOnce()
+    /// The single entry point the app calls, once per launch (see `CadenceApp`). Assets are
+    /// registered here exactly once, and cross-feature wiring happens here too: the composition
+    /// root is the one place allowed to know that "a song finished" in FeaturePlayer should
+    /// advance the shared queue.
+    static func makeDependencies() -> AppDependencies {
+        registerAssets()
+        let queueStore = makeQueueStore()
+        let playerViewModel = makePlayerViewModel()
+        // Wired here, not in `PlayerView.onAppear`: a view's lifecycle is the wrong owner for
+        // a dependency connection, and `PlayerViewModel` never learns `QueueStore` exists.
+        // No retain cycle: QueueStore holds no reference back to the player.
+        playerViewModel.onPlaybackFinished = { queueStore.send(.next) }
+        return AppDependencies(
+            libraryViewModel: makeLibraryViewModel(),
+            playerViewModel: playerViewModel,
+            queueStore: queueStore,
+            carouselImageFetcher: makeCarouselImageFetcher(),
+            reelsViewModel: makeReelsViewModel()
+        )
+    }
+
+    private static func makeLibraryViewModel() -> LibraryViewModel {
         let session = SimulatedCDNRegistry.makeSimulatedSession()
         return LibraryViewModel(
             catalog: RetryingSongCatalogFetcher(upstream: RemoteSongCatalogFetcher(session: session)),
@@ -90,7 +107,7 @@ enum AppComposer {
         )
     }
 
-    static func makeQueueStore() -> QueueStore {
+    private static func makeQueueStore() -> QueueStore {
         QueueStore()
     }
 
@@ -98,7 +115,7 @@ enum AppComposer {
     /// fetcher — sharing one `LRUChunkCache` between a 240px thumbnail fetch and this ~220pt
     /// (660px @3x) player-cover fetch for the *same* cover URL would mean whichever size asked
     /// first "poisons" the cache entry for the other.
-    static func makeCarouselImageFetcher() -> any ImageFetching {
+    private static func makeCarouselImageFetcher() -> any ImageFetching {
         CachingImageFetcher(
             cache: LRUChunkCache(capacity: 10),
             upstream: RetryingImageFetcher(
@@ -107,8 +124,7 @@ enum AppComposer {
         )
     }
 
-    static func makePlayerViewModel() -> PlayerViewModel {
-        registerAssetsOnce()
+    private static func makePlayerViewModel() -> PlayerViewModel {
 
         let streamer = CachingChunkStreamer(
             cache: LRUChunkCache(),
@@ -126,8 +142,7 @@ enum AppComposer {
     /// `AVEngineAudioPlayer` instance (the whole-file engine, not `StreamingAudioEnginePlayer` —
     /// Reels isn't re-demonstrating chunked/gapless streaming) so switching tabs never fights
     /// `PlayerViewModel`'s engine for the same `AVAudioEngine`.
-    static func makeReelsViewModel() -> ReelsViewModel {
-        registerAssetsOnce()
+    private static func makeReelsViewModel() -> ReelsViewModel {
         let session = SimulatedCDNRegistry.makeSimulatedSession()
         let reelSongIDs: Set<String> = Set((9...17).map { "song\($0)" })
         return ReelsViewModel(
@@ -137,5 +152,31 @@ enum AppComposer {
             engine: AVEngineAudioPlayer(),
             reelSongIDs: reelSongIDs
         )
+    }
+}
+
+/// Every long-lived object the screens share, created once by `AppComposer.makeDependencies()`
+/// and handed down. A class, not a struct, so passing it around never copies anything and every
+/// screen sees the same instances.
+@MainActor
+final class AppDependencies {
+    let libraryViewModel: LibraryViewModel
+    let playerViewModel: PlayerViewModel
+    let queueStore: QueueStore
+    let carouselImageFetcher: any ImageFetching
+    let reelsViewModel: ReelsViewModel
+
+    init(
+        libraryViewModel: LibraryViewModel,
+        playerViewModel: PlayerViewModel,
+        queueStore: QueueStore,
+        carouselImageFetcher: any ImageFetching,
+        reelsViewModel: ReelsViewModel
+    ) {
+        self.libraryViewModel = libraryViewModel
+        self.playerViewModel = playerViewModel
+        self.queueStore = queueStore
+        self.carouselImageFetcher = carouselImageFetcher
+        self.reelsViewModel = reelsViewModel
     }
 }

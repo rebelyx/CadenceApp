@@ -10,8 +10,8 @@ import Observation
 // import SwiftUI 才能编译，通常说明它偷偷混进了 View 该管的东西。`@Observable`（Swift
 // 5.9+ 的宏，对比 `ReelsViewModel` 用的更老的 `ObservableObject` + `@Published`——两种写法在
 // 这个项目里刻意并存，为的是"两种 MVVM 绑定方式都要会"这个知识点）自动帮 `songs`/`loadState`
-// 生成变更追踪，`LibraryView` 里 `@State private var viewModel: LibraryViewModel` 才能在这些
-// 属性变化时自动重新渲染。
+// 生成变更追踪，`LibraryView` 里一个普通的 `let viewModel: LibraryViewModel` 就能在这些属性
+// 变化时自动重新渲染：追踪发生在 `body` 读取属性的那一刻，不需要任何属性包装器。
 @MainActor
 @Observable
 public final class LibraryViewModel {
@@ -37,7 +37,7 @@ public final class LibraryViewModel {
     public func load() async {
         // Cold-start non-negotiable: the Library must never render an empty list just because
         // the network hasn't answered yet — show the last good catalog immediately, then
-        // refresh underneath it. Real streaming apps (Spotify, Apple Music) all do some form of
+        // refresh underneath it. Real streaming apps all do some form of
         // cache-first / stale-while-revalidate for exactly this reason; a blank screen behind a
         // network round-trip that might fail anyway is the one genuinely wrong answer.
         if let cached = catalogCache.loadCachedCatalog(), !cached.isEmpty {

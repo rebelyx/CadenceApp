@@ -10,7 +10,7 @@ import SwiftUI
 // 必须有一个专属 ViewModel，"这个 View 需要的状态/动作已经被一个足够薄的共享层完整覆盖了"的时候，
 // 直接绑定那一层就够了——对比 `LibraryView`/`PlayerView` 各自有一个只属于自己的 ViewModel。
 struct QueueView: View {
-    @Bindable var queueStore: QueueStore
+    let queueStore: QueueStore
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

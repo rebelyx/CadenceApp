@@ -17,7 +17,7 @@ import SwiftUI
 /// ViewModel"的刻板印象不同：足够小、状态足够简单、不需要独立测试业务逻辑的 View，直接接收上级
 /// 传下来的依赖和共享状态就够了，不必强行包一层只做转发的 ViewModel。
 public struct CarouselView: View {
-    @Bindable var queueStore: QueueStore
+    let queueStore: QueueStore
     let imageFetcher: any ImageFetching
     let centerCardHeight: CGFloat
 

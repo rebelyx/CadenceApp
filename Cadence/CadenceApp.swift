@@ -13,9 +13,19 @@ import SwiftUI
 
 @main
 struct CadenceApp: App {
+    /// **谁来创建、谁来持有 / who creates and owns the app's objects**: 长期存在的对象（ViewModel、
+    /// Store、引擎）在 App 这一层创建一次，然后往下传。`App` 值每次启动只创建一次，所以这里的初始值
+    /// 只执行一次（Apple 文档 "Managing model data in your app" 的示例就是这个写法）。
+    ///
+    /// 反例就是之前的 `RootView`：它用 `@State private var x = AppComposer.makeX()`。`@State` 只保留
+    /// 第一次的值，但等号右边的表达式在每次 View 初始化时都会执行，于是每次 `RootView` 重新初始化，
+    /// 都会新建一整套 ViewModel、音频引擎，然后立刻丢掉。Track 5 里 `RowLoadWatcher` 修完后还有
+    /// 26 个实例活着，是同一个原因。这个坑不会马上表现成 bug，但它是错误的所有权模型。
+    @State private var dependencies = AppComposer.makeDependencies()
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(dependencies: dependencies)
         }
     }
 }
@@ -25,13 +35,9 @@ struct CadenceApp: App {
 /// `QueueStore` and switch to the Player tab — without either Feature module importing
 /// the other.
 private struct RootView: View {
-    @State private var libraryViewModel = AppComposer.makeLibraryViewModel()
-    @State private var playerViewModel = AppComposer.makePlayerViewModel()
-    @State private var queueStore = AppComposer.makeQueueStore()
-    private let carouselImageFetcher = AppComposer.makeCarouselImageFetcher()
-    // `@StateObject`, not `@State` — `ReelsViewModel` is a Combine-era `ObservableObject`,
-    // not an `@Observable` class, so it needs the wrapper that matches that protocol.
-    @StateObject private var reelsViewModel = AppComposer.makeReelsViewModel()
+    /// A plain `let`: RootView doesn't own these objects, `CadenceApp` does. `@State` is only for
+    /// state this view creates itself, like `selectedTab` below.
+    let dependencies: AppDependencies
     @State private var selectedTab = Tab.library
 
     private enum Tab: Hashable {
@@ -42,17 +48,17 @@ private struct RootView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            LibraryView(viewModel: libraryViewModel) { song in
-                queueStore.send(.setSongs(libraryViewModel.songs, startingAt: song.id))
+            LibraryView(viewModel: dependencies.libraryViewModel) { song in
+                dependencies.queueStore.send(.setSongs(dependencies.libraryViewModel.songs, startingAt: song.id))
                 selectedTab = .player
             }
             .tabItem { Label("Library", systemImage: "music.note.list") }
             .tag(Tab.library)
 
             PlayerView(
-                viewModel: playerViewModel,
-                queueStore: queueStore,
-                carouselImageFetcher: carouselImageFetcher
+                viewModel: dependencies.playerViewModel,
+                queueStore: dependencies.queueStore,
+                carouselImageFetcher: dependencies.carouselImageFetcher
             )
             .tabItem { Label("Player", systemImage: "play.circle") }
             .tag(Tab.player)
@@ -60,7 +66,7 @@ private struct RootView: View {
             // `ReelsUIKitScreen` bridges to a UIKit `UICollectionView` feed. See
             // `ReelsCollectionViewController`'s doc comment for why a vertical feed is the one
             // screen in this app that's worth dropping down to UIKit.
-            ReelsUIKitScreen(viewModel: reelsViewModel)
+            ReelsUIKitScreen(viewModel: dependencies.reelsViewModel)
                 .ignoresSafeArea()
                 .tabItem { Label("Reels", systemImage: "play.square.stack") }
                 .tag(Tab.reels)
@@ -75,7 +81,7 @@ private struct RootView: View {
         // composition root that already owns both view models.
         .onChange(of: selectedTab) { _, newValue in
             if newValue == .reels {
-                playerViewModel.pause()
+                dependencies.playerViewModel.pause()
             }
         }
     }

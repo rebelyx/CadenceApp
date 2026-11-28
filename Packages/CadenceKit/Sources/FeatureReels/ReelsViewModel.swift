@@ -13,11 +13,11 @@ import Foundation
 // **两种 MVVM 绑定写法的直接对照 / same MVVM shape, two different binding mechanisms**：
 // `ObservableObject` 协议 + `@Published` 属性包装器是 iOS 13 起就有的老写法——每个 `@Published`
 // 属性变化时，Combine 在背后触发 `objectWillChange` 这个 `Publisher`，SwiftUI 通过
-// `@StateObject`/`@ObservedObject`（`CadenceApp.swift` 里 `@StateObject private var
-// reelsViewModel`）订阅它来触发重绘。`@Observable` 宏（Swift 5.9 起，`LibraryViewModel` 等用的）
+// `@StateObject`（View 自己创建并拥有它时）/ `@ObservedObject`（别人传进来时，比如
+// `ReelsPageView`）订阅它来触发重绘；UIKit 侧则直接 `$property.sink`。`@Observable` 宏（Swift 5.9 起，`LibraryViewModel` 等用的）
 // 做的是同一件事——"属性变了，通知 View 重绘"——但换了机制：宏在编译期展开出细粒度的属性级追踪
-// （只有 View 实际读过的那些属性变化才会触发重绘，不需要 `@Published`，用 `@State`/`@Bindable`
-// 而不是 `@StateObject`/`@ObservedObject` 消费）。两者在"ViewModel 该长什么样"这件事上给出的
+// （只有 View 实际读过的那些属性变化才会触发重绘，不需要 `@Published`；View 自己拥有它时用
+// `@State`，别人传进来时用普通的 `let`，需要 `$` 双向绑定时用 `@Bindable`）。两者在"ViewModel 该长什么样"这件事上给出的
 // 答案完全一样：都是"不 import SwiftUI 的 View 之外的一个可观察对象，持有状态、暴露方法"——区别
 // 只在"可观察"这三个字具体怎么实现，MVVM 模式本身不因为选哪个而改变。
 @MainActor

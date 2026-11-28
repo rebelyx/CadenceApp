@@ -11,14 +11,18 @@ import SwiftUI
 // 怎么处理（是切 Tab？是塞进播放队列？），这个决定权在更上层的 `CadenceApp.RootView` ——
 // MVVM 里 View 保持"笨"（dumb/presentational）到什么程度，这里是个具体例子。
 public struct LibraryView: View {
-    @State private var viewModel: LibraryViewModel
+    /// A plain `let`, not `@State`: this view doesn't own the view model, the app does.
+    /// `@Observable` tracks whichever properties `body` reads, so no wrapper is needed for the
+    /// view to re-render. Wrapping an injected object in `@State` would also silently ignore a
+    /// different instance passed in later, since `@State` keeps only its first value.
+    private let viewModel: LibraryViewModel
     private let onSelectSong: (Song) -> Void
 
     /// `onSelectSong` is the only thing this view exposes about "a song was tapped" — it has
     /// no idea a queue or a player exists on the other end, which is what keeps FeatureLibrary
     /// and FeaturePlayer from depending on each other.
     public init(viewModel: LibraryViewModel, onSelectSong: @escaping (Song) -> Void) {
-        _viewModel = State(wrappedValue: viewModel)
+        self.viewModel = viewModel
         self.onSelectSong = onSelectSong
     }
 
