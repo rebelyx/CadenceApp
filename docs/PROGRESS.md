@@ -38,6 +38,9 @@ switches to Player; entering Reels pauses Player. Feature modules never import e
 - Engines publish `PlaybackState` as whole snapshots; field-by-field updates leaked torn states that caused a skipped song.
 - Long-lived objects are created once in `CadenceApp` (`AppComposer.makeDependencies()`) and passed down; views hold injected `@Observable` objects as plain `let`.
 - Effects driven by view lifecycle (`.task`, `onAppear`) must be idempotent: `.task` re-runs on every tab return.
+- Peek carousel: side inset via `contentMargins(for: .scrollContent)` + `scrollPosition(id:anchor: .center)`. Inner `.padding` + anchorless `scrollPosition` made programmatic scrolls stop off-center and made one drag direction spring back.
+- Reels tab round-trip: resume if it was playing (or still loading) when left; a manual pause stays paused. Swiping to another page and back restarts that page.
+- Play/pause buttons show the action (pause while playing), not the state.
 - Combine + `@MainActor`: closures in a `@MainActor` class inherit isolation. Mark Combine closures `@Sendable` and hop with a real `Task { @MainActor in }`.
 - `AVAudioPlayerNode.scheduleBuffer`: use `.dataRendered`, not the default `.dataConsumed`.
 - Don't invent UI tiers (extra screens) just to create a talking point.
@@ -46,5 +49,4 @@ switches to Player; entering Reels pauses Player. Feature modules never import e
 
 ## Open items
 1. Track 6. Track 5 on a real device (Hitches, Leaks), if wanted.
-2. Player carousel stops partway through its programmatic scroll when the current song changes (pre-existing; reproduced on the pre-refactor build too).
-3. `MiniApp练手.md` sections 3 and 4 don't cover Track 7 (user's file; edit only if asked).
+2. `MiniApp练手.md` sections 3 and 4 don't cover Track 7 (user's file; edit only if asked).
