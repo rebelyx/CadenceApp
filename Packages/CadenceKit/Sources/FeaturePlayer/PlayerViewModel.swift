@@ -18,9 +18,12 @@ public final class PlayerViewModel {
     private let engine: AudioEnginePlaying
     private var observationTask: Task<Void, Never>?
     private var hasReportedFinish = false
+    /// The song whose playback this view model last started. See
+    /// `crossfadeToCurrentQueueSong(_:)` for why it exists.
+    private var startedSongID: String?
 
     /// Doesn't reference `QueueStore` directly — playback mechanics stay decoupled from
-    /// queue policy; whoever wires this up (PlayerView) decides what "finished" means.
+    /// queue policy; whoever wires this up (`AppComposer`) decides what "finished" means.
     public var onPlaybackFinished: (() -> Void)?
 
     public init(engine: AudioEnginePlaying) {
@@ -68,7 +71,18 @@ public final class PlayerViewModel {
     /// `CancellationError` via `try?` — this runs from a `.task(id:)` in the carousel, and if
     /// the user swipes to yet another song mid-fade, the stale in-flight fade must not go on
     /// to `load()`/`play()` a song that's no longer current.
+    ///
+    /// **副作用要幂等 / the effect must be idempotent**: 调用方是 `PlayerView` 的
+    /// `.task(id: currentSong.id)`。SwiftUI 在 View 消失时取消 `.task`、重新出现时再跑一遍，切 Tab
+    /// 回来就是这种情况。如果这里不判断，每次回到 Player 都会把当前歌从头重新加载播放（真实出过的
+    /// bug）。所以由 View 生命周期驱动的副作用必须能安全地重复执行：同一首歌已经开始播了，就什么都
+    /// 不做，只把可能停在半路的淡入音量补满。`startedSongID` 只在 `play()` 之后才记下，所以加载到
+    /// 一半被取消的话，下次出现还会重新加载。
     public func crossfadeToCurrentQueueSong(_ song: Song, fadeDuration: TimeInterval = 0.3) async {
+        guard song.id != startedSongID else {
+            engine.setVolume(1)
+            return
+        }
         let steps = 8
         let stepDuration = fadeDuration / Double(steps)
 
@@ -83,6 +97,7 @@ public final class PlayerViewModel {
         await load(song: song)
         guard !Task.isCancelled else { return }
         play()
+        startedSongID = song.id
 
         for step in 0...steps {
             guard !Task.isCancelled else { return }
