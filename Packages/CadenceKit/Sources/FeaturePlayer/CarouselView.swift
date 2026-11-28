@@ -94,12 +94,23 @@ public struct CarouselView: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, sidePadding)
         }
+        // **吸附、位置、两侧留白必须用同一套坐标 / snapping, position and side inset must agree**:
+        // 早先版本用 `.padding(.horizontal, sidePadding)` 包在滚动内容里，再配不带 anchor 的
+        // `.scrollPosition(id:)`。三者各说各话：padding 只是"内容更宽了"，`.viewAligned` 不知道这段留白
+        // 是给居中用的；不带 anchor 的 `scrollPosition` 按视图前缘定位、也按前缘报告"当前是哪一页"
+        // （停稳时最靠前的是左边露出来的那张上一首）。结果有两个症状，同一个根因：
+        //   1. 程序切歌（Next、自动下一首）时，`scrollPosition` 把卡片滚到它理解的位置，停在离居中
+        //      约 1/4 页的地方，之后没有任何手势触发吸附来纠正。
+        //   2. 从这个歪的位置往一个方向拖，要拖过远超一半的距离才算翻页，松手就弹回原歌；反方向则很容易。
+        // 标准写法（Apple 的 "peek" 轮播示例）：两侧留白用 `contentMargins(for: .scrollContent)`，
+        // `.viewAligned` 会把它当成对齐的基准；`scrollPosition` 用 `anchor: .center`，"滚到哪页"和
+        // "现在是哪页"都按屏幕中心算。三者共用一个"居中"的定义，程序滚动和手指拖拽才会停在同一个位置。
+        .contentMargins(.horizontal, sidePadding, for: .scrollContent)
         // 原生分页组件本身就正确处理了"停顿取消 vs 轻扫提交"，不需要额外写自定义 UIPanGestureRecognizer 阈值逻辑（那样反而是重造轮子）。
         // The native paging component already gets "hold-still cancels vs. quick-flick commits" right for free — no custom UIPanGestureRecognizer threshold logic needed (that would just be reinventing it).
         .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $visiblePageID)
+        .scrollPosition(id: $visiblePageID, anchor: .center)
         .scrollIndicators(.hidden)
     }
 }
