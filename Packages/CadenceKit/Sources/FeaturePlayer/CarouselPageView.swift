@@ -14,7 +14,9 @@ struct CarouselPageView: View {
     let imageFetcher: any ImageFetching
     let size: CGSize
 
-    @State private var imageData: Data?
+    #if canImport(UIKit)
+    @State private var image: UIImage?
+    #endif
 
     var body: some View {
         cover
@@ -23,17 +25,23 @@ struct CarouselPageView: View {
             .task(id: song.id) {
                 guard let url = song.coverURL else { return }
                 let data = try? await imageFetcher.fetchImageData(from: url)
+                #if canImport(UIKit)
+                // Decoded here, off the main thread, not by `UIImage(data:)` inside `body`
+                // (see `SongRowView`'s doc comment).
+                let decoded = await data.flatMap(UIImage.init(data:))?.byPreparingForDisplay()
+                guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.2)) {
-                    imageData = data
+                    image = decoded
                 }
+                #endif
             }
     }
 
     @ViewBuilder
     private var cover: some View {
         #if canImport(UIKit)
-        if let imageData, let uiImage = UIImage(data: imageData) {
-            Image(uiImage: uiImage)
+        if let image {
+            Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
         } else {

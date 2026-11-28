@@ -32,6 +32,10 @@ init() {
   no longer grows with scrolling. Total live heap barely moved (~52.5 MB → ~52.2 MB; images and
   audio dominate), so the damage is unbounded instances plus never-ending Tasks, not peak memory.
   Don't quote a "peak memory dropped X%" figure for this one.
+- Later removed (2026-11-28): the watcher existed only for this exercise. Even fixed, it ran a
+  once-a-second Task per row whose count nobody read, so it was deleted. The fixed version is in
+  git history (`git log -S RowLoadWatcher`). The 26 that stayed live after the fix are the other
+  lesson: a `@State` default value is evaluated on every view init, and only the first result is kept.
 - Not a hit: first attempt put a strong-`self` `sink` in `ReelsCollectionViewController`.
   Allocations showed that the VC is created once and never torn down on tab switches, so that
   spot can't leak in practice. Reverted.

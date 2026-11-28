@@ -21,34 +21,18 @@ import UIKit
 /// 不要用新 `id` 重新跑一次——比自己攒一个 `Task?` 属性、在 `onDisappear`/`onChange` 里手动
 /// `.cancel()`，样板代码少了一整层，`CarouselPageView`（FeaturePlayer）、`ReelsPageView` 的封面
 /// 加载都是同一个套路。
-/// Fixed (Track 5): the loop's `Task` no longer keeps `self` alive — it captures `self` weakly
-/// and exits once the watcher is gone, and `deinit` cancels it explicitly.
-@MainActor
-final class RowLoadWatcher {
-    private(set) var ticks = 0
-    private var task: Task<Void, Never>?
-
-    init() {
-        task = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                guard let self else { return }
-                self.ticks += 1
-            }
-        }
-    }
-
-    isolated deinit {
-        task?.cancel()
-    }
-}
-
+///
+/// **解码也要离开主线程 / decode off the main thread too**: 拿到的是 JPEG `Data`，`UIImage(data:)`
+/// 本身很便宜，真正的解码发生在第一次绘制时，而且在主线程。写在 `body` 里，`body` 每重算一次就可能
+/// 再解码一次。所以在 `.task` 里用 `byPreparingForDisplay()` 解码好再存进 `@State`，`body` 只负责
+/// 显示一张已经解码完的图。`CarouselPageView`、`ReelsPageView` 的封面同理。
 struct SongRowView: View {
     let song: Song
     let imageFetcher: any ImageFetching
 
-    @State private var imageData: Data?
-    @State private var watcher = RowLoadWatcher()
+    #if canImport(UIKit)
+    @State private var image: UIImage?
+    #endif
     @State private var glow: CGImage?
 
     var body: some View {
@@ -68,9 +52,13 @@ struct SongRowView: View {
         .task(id: song.id) {
             guard let coverURL = song.coverURL else { return }
             let data = try? await imageFetcher.fetchImageData(from: coverURL)
+            #if canImport(UIKit)
+            let decoded = await data.flatMap(UIImage.init(data:))?.byPreparingForDisplay()
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.2)) {
-                imageData = data
+                image = decoded
             }
+            #endif
             // Fixed (Track 5): the blur runs off the main thread, once per row appearance,
             // instead of inside `body` on every evaluation.
             if let data {
@@ -82,8 +70,8 @@ struct SongRowView: View {
     @ViewBuilder
     private var cover: some View {
         #if canImport(UIKit)
-        if let imageData, let uiImage = UIImage(data: imageData) {
-            Image(uiImage: uiImage)
+        if let image {
+            Image(uiImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .background {
