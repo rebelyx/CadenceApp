@@ -84,18 +84,8 @@ public final class RetryingImageFetcher: ImageFetching {
     }
 
     public func fetchImageData(from url: URL) async throws -> Data {
-        var lastError: Error?
-        for attempt in 0..<maxAttempts {
-            do {
-                return try await upstream.fetchImageData(from: url)
-            } catch {
-                lastError = error
-                let isLastAttempt = attempt == maxAttempts - 1
-                guard !isLastAttempt else { break }
-                let backoff = baseDelay * pow(2, Double(attempt))
-                try await Task.sleep(for: .seconds(backoff))
-            }
+        try await withRetry(maxAttempts: maxAttempts, baseDelay: baseDelay) {
+            try await upstream.fetchImageData(from: url)
         }
-        throw lastError ?? URLError(.unknown)
     }
 }

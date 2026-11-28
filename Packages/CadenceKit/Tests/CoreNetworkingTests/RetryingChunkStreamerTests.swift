@@ -15,11 +15,19 @@ private final class FailNTimesThenSucceedStreamer: ChunkStreaming, @unchecked Se
 
     var attemptCount: Int { lock.withLock { _attemptCount } }
 
+    let descriptor = StreamDescriptor(sampleRate: 8_000, channelCount: 1, bitsPerSample: 16, totalFrameCount: 8_000, framesPerChunk: 8_000)
+
     func fetchDescriptor(songID: String) async throws -> StreamDescriptor {
-        StreamDescriptor(sampleRate: 8_000, channelCount: 1, bitsPerSample: 16, totalFrameCount: 8_000, framesPerChunk: 8_000)
+        try failIfScheduled()
+        return descriptor
     }
 
     func fetchChunk(songID: String, index: Int) async throws -> Data {
+        try failIfScheduled()
+        return successData
+    }
+
+    private func failIfScheduled() throws {
         let shouldFail = lock.withLock { () -> Bool in
             _attemptCount += 1
             guard remainingFailures > 0 else { return false }
@@ -27,7 +35,6 @@ private final class FailNTimesThenSucceedStreamer: ChunkStreaming, @unchecked Se
             return true
         }
         guard !shouldFail else { throw URLError(.networkConnectionLost) }
-        return successData
     }
 }
 
@@ -52,5 +59,17 @@ final class RetryingChunkStreamerTests: XCTestCase {
         } catch {
             XCTAssertEqual(upstream.attemptCount, 2)
         }
+    }
+
+    /// The descriptor goes over the same lossy network as the chunks; it used to pass straight
+    /// through, so one dropped request meant the song never started.
+    func testRetriesFailedDescriptorFetch() async throws {
+        let upstream = FailNTimesThenSucceedStreamer(failuresBeforeSuccess: 1)
+        let retrying = RetryingChunkStreamer(upstream: upstream, maxAttempts: 3, baseDelay: 0.01)
+
+        let descriptor = try await retrying.fetchDescriptor(songID: "song1")
+
+        XCTAssertEqual(descriptor, upstream.descriptor)
+        XCTAssertEqual(upstream.attemptCount, 2)
     }
 }

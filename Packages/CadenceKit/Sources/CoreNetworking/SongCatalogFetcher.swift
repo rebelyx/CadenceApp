@@ -35,18 +35,8 @@ public final class RetryingSongCatalogFetcher: SongCatalogFetching {
     }
 
     public func fetchSongs() async throws -> [Song] {
-        var lastError: Error?
-        for attempt in 0..<maxAttempts {
-            do {
-                return try await upstream.fetchSongs()
-            } catch {
-                lastError = error
-                let isLastAttempt = attempt == maxAttempts - 1
-                guard !isLastAttempt else { break }
-                let backoff = baseDelay * pow(2, Double(attempt))
-                try await Task.sleep(for: .seconds(backoff))
-            }
+        try await withRetry(maxAttempts: maxAttempts, baseDelay: baseDelay) {
+            try await upstream.fetchSongs()
         }
-        throw lastError ?? URLError(.unknown)
     }
 }
