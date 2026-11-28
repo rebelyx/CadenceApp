@@ -142,9 +142,14 @@ public final class ReelsCollectionViewController: UIViewController {
         collectionView.collectionViewLayout.invalidateLayout()
     }
 
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        viewModel.screenWillAppear()
+    }
+
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        viewModel.stop()
+        viewModel.screenWillDisappear()
     }
 
     // MARK: - Combine

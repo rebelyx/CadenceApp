@@ -177,6 +177,89 @@ final class ReelsViewModelTests: XCTestCase {
         XCTAssertEqual(engine.lastRate, 1.0)
         XCTAssertFalse(viewModel.isFastForwarding)
     }
+
+    private func makeViewModel(
+        song: Song,
+        audioFetcher: any CombineAudioFetching = StubAudioFetcher(),
+        engine: StubEngine
+    ) -> ReelsViewModel {
+        ReelsViewModel(
+            catalog: StubCatalogFetcher(songs: [song]),
+            imageFetcher: NoopImageFetcher(),
+            audioFetcher: audioFetcher,
+            engine: engine,
+            reelSongIDs: [song.id]
+        )
+    }
+
+    /// Short-video convention: leaving the tab and coming back continues the same song,
+    /// without reloading it and without the user having to press play.
+    func testReturningToTheScreenResumesWithoutReloading() async throws {
+        let song = makeSong("song9")
+        let engine = StubEngine()
+        let viewModel = makeViewModel(song: song, engine: engine)
+        try await waitUntil { viewModel.songs.count == 1 }
+        viewModel.songBecameVisible(song)
+        try await waitUntil { viewModel.isPlaying }
+
+        viewModel.screenWillDisappear()
+        try await waitUntil { !viewModel.isPlaying }
+        viewModel.screenWillAppear()
+
+        try await waitUntil { viewModel.isPlaying }
+        XCTAssertEqual(engine.loadedURLs.count, 1)
+        XCTAssertEqual(engine.playCallCount, 2)
+    }
+
+    /// A pause the user chose survives a tab round-trip.
+    func testReturningAfterAManualPauseStaysPaused() async throws {
+        let song = makeSong("song9")
+        let engine = StubEngine()
+        let viewModel = makeViewModel(song: song, engine: engine)
+        try await waitUntil { viewModel.songs.count == 1 }
+        viewModel.songBecameVisible(song)
+        try await waitUntil { viewModel.isPlaying }
+        viewModel.togglePlayPause()
+        try await waitUntil { !viewModel.isPlaying }
+
+        viewModel.screenWillDisappear()
+        viewModel.screenWillAppear()
+
+        XCTAssertEqual(engine.playCallCount, 1)
+    }
+
+    /// Leaving while the song is still loading cancels that load. Coming back must load it
+    /// again — before the fix, the de-dup guard in `songBecameVisible` kept that page silent forever.
+    func testReturningAfterLeavingMidLoadReloadsTheSong() async throws {
+        let song = makeSong("song9")
+        let audioFetcher = DelayedAudioFetcher()
+        let engine = StubEngine()
+        let viewModel = makeViewModel(song: song, audioFetcher: audioFetcher, engine: engine)
+        try await waitUntil { viewModel.songs.count == 1 }
+
+        viewModel.songBecameVisible(song)
+        viewModel.screenWillDisappear()
+        viewModel.screenWillAppear()
+
+        try await waitUntil { engine.playCallCount > 0 }
+        XCTAssertEqual(audioFetcher.requestedSongIDs, ["song9", "song9"])
+        XCTAssertEqual(engine.loadedURLs.count, 1)
+    }
+}
+
+/// Delivers the audio after a short delay, so a test can leave the screen while it's in flight.
+private final class DelayedAudioFetcher: CombineAudioFetching, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _requestedSongIDs: [String] = []
+    var requestedSongIDs: [String] { lock.withLock { _requestedSongIDs } }
+
+    func audioDataPublisher(songID: String) -> AnyPublisher<Data, Error> {
+        lock.withLock { _requestedSongIDs.append(songID) }
+        return Just(Data([1, 2, 3]))
+            .delay(for: .milliseconds(150), scheduler: DispatchQueue.global())
+            .setFailureType(to: Error.self)
+            .eraseToAnyPublisher()
+    }
 }
 
 @MainActor

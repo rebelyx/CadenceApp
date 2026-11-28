@@ -42,6 +42,11 @@ public final class ReelsViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var engineStateTask: Task<Void, Never>?
     private var playTask: Task<Void, Never>?
+    /// The song the engine actually has loaded. Differs from `currentSongID` while a fetch/load
+    /// is in flight — or forever, if leaving the screen cancelled that load.
+    private var loadedSongID: String?
+    /// Whether coming back to the screen should start sound again (see `screenWillAppear`).
+    private var resumeOnReturn = false
 
     public init(
         catalog: any CombineSongCatalogFetching,
@@ -144,10 +149,11 @@ public final class ReelsViewModel: ObservableObject {
     public func songBecameVisible(_ song: Song) {
         guard song.id != currentSongID else { return }
         currentSongID = song.id
+        loadedSongID = nil
         playTask?.cancel()
         let audioFetcher = audioFetcher
         let engine = engine
-        playTask = Task {
+        playTask = Task { [weak self] in
             do {
                 // Combine -> async/await bridge: `Publisher.values` is an `AsyncSequence`: a
                 // single-shot `dataTaskPublisher` chain has exactly one value before it
@@ -178,6 +184,7 @@ public final class ReelsViewModel: ObservableObject {
                 guard !Task.isCancelled else { return }
                 try await engine.load(url: tempURL)
                 guard !Task.isCancelled else { return }
+                self?.loadedSongID = song.id
                 engine.play()
             } catch {
                 // Best-effort, matches the rest of the app's playback error handling.
@@ -185,9 +192,37 @@ public final class ReelsViewModel: ObservableObject {
         }
     }
 
-    public func stop() {
+    // MARK: - Leaving and returning to the screen
+    //
+    // **短视频的行业约定 / the short-video convention**: 上下滑走再滑回来 = 重新开始（`songBecameVisible`
+    // 对新的一页总是从头加载）；切到别的 tab 再回来 = 同一条接着播，而且自动继续，不用再点。例外是
+    // 用户自己按了暂停：那是用户的意图，回来以后保持暂停。
+    //
+    // 早先只有一个 `stop()`：离开时暂停，回来什么都不做。除了"回来不出声"，还有一个隐藏 bug：歌还在
+    // 下载/加载时离开，`stop()` 取消了加载任务，但 `currentSongID` 已经是这首了，`songBecameVisible`
+    // 的去重 guard 会挡住重新加载，这一页从此永远没声音。`loadedSongID` 把"选中了哪首"和"引擎里装的是
+    // 哪首"分开记，回来时就能区分"接着播"和"重新加载"。
+
+    /// Called when the Reels screen is about to go off screen (tab switch).
+    public func screenWillDisappear() {
+        // Resume later if sound was playing, or was about to (a load still in flight counts as
+        // "about to" — the user never chose to pause it).
+        resumeOnReturn = isPlaying || (currentSongID != nil && loadedSongID != currentSongID)
         playTask?.cancel()
         engine.pause()
+    }
+
+    /// Called when the Reels screen comes back on screen.
+    public func screenWillAppear() {
+        guard resumeOnReturn, let currentSongID else { return }
+        resumeOnReturn = false
+        if loadedSongID == currentSongID {
+            engine.play()
+        } else if let song = songs.first(where: { $0.id == currentSongID }) {
+            // The load was cancelled on the way out; start it again for the same page.
+            self.currentSongID = nil
+            songBecameVisible(song)
+        }
     }
 
     /// Wired to the tap on the bottom-right status badge — it was a purely decorative icon at
