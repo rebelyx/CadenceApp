@@ -27,7 +27,10 @@ def is_run(block):
 
 
 def main():
-    data = json.load(sys.stdin)
+    try:
+        data = json.load(sys.stdin)
+    except Exception:
+        return
     if data.get("stop_hook_active"):
         return
     entries = []
