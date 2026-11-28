@@ -1,6 +1,6 @@
 # Cadence — Current State
 
-Re-derived from the repo on 2026-11-28 (the old 587-line log was dropped as stale).
+Re-derived from the repo on 2026-11-28, updated 2026-11-29 (the old 587-line log was dropped as stale).
 
 Audio files (about 1 GB of WAV) are not in git: keep them in `Cadence/Resources/Audio/`.
 
@@ -9,9 +9,9 @@ Source-of-truth map:
 - Architecture: `docs/adr/0001-architecture-overview.md`
 - Current state: this file, and the code itself
 
-## Verified on 2026-11-28
+## Verified on 2026-11-29
 - `swift build` (Packages/CadenceKit): passes
-- `swift test` on host: 59 tests, 0 failures (re-run after Track 5 changes)
+- `swift test` on host: all pass
 - `xcodebuild` for generic iOS Simulator: BUILD SUCCEEDED
 - Not re-run: iOS-only / audio-hardware tests, on-device behavior.
 
@@ -35,6 +35,9 @@ switches to Player; entering Reels pauses Player. Feature modules never import e
 - Reels hold-to-fast-forward vs paging scroll: `shouldBeRequiredToFailBy` against the collection
   view's pan (`ReelsCollectionViewController`). Tuning SwiftUI gestures, `.simultaneousGesture`, and `.scrollDisabled(state)` were all dead ends.
 - High-frequency state (playback progress) reaches cells by observation, never through diffable `reconfigureItems`.
+- Engines publish `PlaybackState` as whole snapshots; field-by-field updates leaked torn states that caused a skipped song.
+- Long-lived objects are created once in `CadenceApp` (`AppComposer.makeDependencies()`) and passed down; views hold injected `@Observable` objects as plain `let`.
+- Effects driven by view lifecycle (`.task`, `onAppear`) must be idempotent: `.task` re-runs on every tab return.
 - Combine + `@MainActor`: closures in a `@MainActor` class inherit isolation. Mark Combine closures `@Sendable` and hop with a real `Task { @MainActor in }`.
 - `AVAudioPlayerNode.scheduleBuffer`: use `.dataRendered`, not the default `.dataConsumed`.
 - Don't invent UI tiers (extra screens) just to create a talking point.
@@ -43,4 +46,5 @@ switches to Player; entering Reels pauses Player. Feature modules never import e
 
 ## Open items
 1. Track 6. Track 5 on a real device (Hitches, Leaks), if wanted.
-2. `MiniApp练手.md` sections 3 and 4 don't cover Track 7 (user's file; edit only if asked).
+2. Player carousel stops partway through its programmatic scroll when the current song changes (pre-existing; reproduced on the pre-refactor build too).
+3. `MiniApp练手.md` sections 3 and 4 don't cover Track 7 (user's file; edit only if asked).
