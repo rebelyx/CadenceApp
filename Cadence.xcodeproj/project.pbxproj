@@ -6,6 +6,16 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		09F590ED8E82EC99F25CAF97 /* FeatureLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = 5F4E9EA6B87FB21CEF6891B6 /* FeatureLibrary */; };
+		2183AA7DABD299317A254D2A /* CoreCache in Frameworks */ = {isa = PBXBuildFile; productRef = 2EF1A6E1E2DFDE7C015ADCAC /* CoreCache */; };
+		23FD9907A9B4222A018C0904 /* FeaturePlayer in Frameworks */ = {isa = PBXBuildFile; productRef = 76AD379DF0F0542B9506143E /* FeaturePlayer */; };
+		90385264C839AE178F9E89AC /* CoreNetworking in Frameworks */ = {isa = PBXBuildFile; productRef = 4F59427479012B22ED8A71F4 /* CoreNetworking */; };
+		AF5CC9E754C1A69D4EBA263B /* CoreAudioEngine in Frameworks */ = {isa = PBXBuildFile; productRef = 5DAC6F470C2200A6857F481B /* CoreAudioEngine */; };
+		C64CA9F2F9D6D1C8C6DDDE8F /* CoreDomain in Frameworks */ = {isa = PBXBuildFile; productRef = A51EE4CE1628D86EC5ECB347 /* CoreDomain */; };
+		FA1DFB57C84A984870FCF907 /* FeatureReels in Frameworks */ = {isa = PBXBuildFile; productRef = E2B73FF932D304D365126E29 /* FeatureReels */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		29400A473068FCAC009C7795 /* Cadence.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cadence.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -23,6 +33,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C64CA9F2F9D6D1C8C6DDDE8F /* CoreDomain in Frameworks */,
+				AF5CC9E754C1A69D4EBA263B /* CoreAudioEngine in Frameworks */,
+				90385264C839AE178F9E89AC /* CoreNetworking in Frameworks */,
+				2183AA7DABD299317A254D2A /* CoreCache in Frameworks */,
+				09F590ED8E82EC99F25CAF97 /* FeatureLibrary in Frameworks */,
+				23FD9907A9B4222A018C0904 /* FeaturePlayer in Frameworks */,
+				FA1DFB57C84A984870FCF907 /* FeatureReels in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -65,6 +82,13 @@
 			);
 			name = Cadence;
 			packageProductDependencies = (
+				A51EE4CE1628D86EC5ECB347 /* CoreDomain */,
+				5DAC6F470C2200A6857F481B /* CoreAudioEngine */,
+				4F59427479012B22ED8A71F4 /* CoreNetworking */,
+				2EF1A6E1E2DFDE7C015ADCAC /* CoreCache */,
+				5F4E9EA6B87FB21CEF6891B6 /* FeatureLibrary */,
+				76AD379DF0F0542B9506143E /* FeaturePlayer */,
+				E2B73FF932D304D365126E29 /* FeatureReels */,
 			);
 			productName = Cadence;
 			productReference = 29400A473068FCAC009C7795 /* Cadence.app */;
@@ -94,6 +118,9 @@
 			);
 			mainGroup = 29400A3E3068FCAC009C7795;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 29400A483068FCAC009C7795 /* Products */;
 			projectDirPath = "";
@@ -258,6 +285,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIBackgroundModes = audio;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -290,6 +318,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIBackgroundModes = audio;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -332,6 +361,51 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/CadenceKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		2EF1A6E1E2DFDE7C015ADCAC /* CoreCache */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = CoreCache;
+		};
+		4F59427479012B22ED8A71F4 /* CoreNetworking */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = CoreNetworking;
+		};
+		5DAC6F470C2200A6857F481B /* CoreAudioEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = CoreAudioEngine;
+		};
+		5F4E9EA6B87FB21CEF6891B6 /* FeatureLibrary */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = FeatureLibrary;
+		};
+		76AD379DF0F0542B9506143E /* FeaturePlayer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = FeaturePlayer;
+		};
+		E2B73FF932D304D365126E29 /* FeatureReels */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = FeatureReels;
+		};
+		A51EE4CE1628D86EC5ECB347 /* CoreDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C85ED786780FC1503FA6F4CC /* XCLocalSwiftPackageReference "Packages/CadenceKit" */;
+			productName = CoreDomain;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 29400A3F3068FCAC009C7795 /* Project object */;
 }
