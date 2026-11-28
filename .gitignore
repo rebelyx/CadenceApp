@@ -1,0 +1,18 @@
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Instruments recordings (large; regenerate with docs/perf/README.md steps)
+docs/perf/*.trace
+
+# Bundled audio is ~1 GB (17 WAVs, up to 112 MB each): too big for plain git, no LFS configured.
+# Put the .wav files in Cadence/Resources/Audio/ locally; AppComposer expects the names listed there.
+Cadence/Resources/Audio/
