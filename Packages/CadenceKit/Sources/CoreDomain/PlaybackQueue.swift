@@ -7,7 +7,7 @@ import Foundation
 /// **Queue 概念 / "queue" here is a domain concept, not the data-structure kind**: 这里的
 /// "queue"不是教科书里"先进先出"的 FIFO 队列（`nextSong`/`previousSong` 能双向移动，`shuffle`
 /// 能整个打乱顺序，跟 FIFO 的语义完全不沾边）——它就是播放器 App 里"播放列表 + 当前播到哪首"这个
-/// 领域概念，业界都叫它 Playback Queue（Spotify/Apple Music 的"接下来播放"就是这个）。真正值得
+/// 领域概念，业界都叫它 Playback Queue（音乐 App 里的"接下来播放"就是这个）。真正值得
 /// 学的是这个类型本身的设计：只暴露只读计算属性（`currentSong`/`nextSong`/`previousSong`）给
 /// 外部读，所有会改变状态的操作都是 `private mutating func`（只有这个类型自己能调）——外部世界
 /// 只能通过 `applying(_:)` 传一个 `QueueAction` 进来得到新状态，不能直接摆弄

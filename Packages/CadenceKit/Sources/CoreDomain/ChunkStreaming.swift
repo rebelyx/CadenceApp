@@ -8,7 +8,7 @@ import Foundation
 /// 下载、分别播放，而不是等整个文件下载完才能开始出声。好处有三个：(1) 冷启动延迟只取决于"下载
 /// 第 0 段"这么久，不取决于整首歌多长；(2) 内存峰值只跟"同时缓存几段"成正比，跟整首歌长度无关
 /// （对比 `AVEngineAudioPlayer` 用 `AVAudioFile` 整文件读取的方式）；(3) seek 可以只补下载
-/// 目标附近那几段，不用重新拉整个文件。这也是 Spotify/YouTube Music 这类真实流媒体 App 的标准
+/// 目标附近那几段，不用重新拉整个文件。这也是真实流媒体 App 的标准
 /// 做法——`StreamDescriptor.chunkCount`/`frameRange(forChunk:)` 就是"这首歌一共切成几段、第 N
 /// 段对应源文件里哪个字节区间"这套元数据。
 public protocol ChunkStreaming: Sendable {
