@@ -3,19 +3,78 @@ import Combine
 import CoreDomain
 import UIKit
 
-/// UIKit replacement for `ReelsView` (SwiftUI) — this is the version actually wired into the app
-/// (via `ReelsUIKitScreen` in `CadenceApp`). `ReelsView`/`ReelsPageView`/`FastForwardPressGesture`
-/// are kept, still compiling, but nothing calls them anymore: a vertical short-form feed is
-/// exactly the case where SwiftUI's declarative `ScrollView` hides the things a real feed needs —
-/// an exact "this cell just left/entered the screen" callback (not a debounced guess), and the
-/// ability to invalidate *one* cell in place instead of recomputing a whole row's `body` on any
-/// observed state change. `UICollectionView` gives both directly, which is why every real
-/// short-form feed (TikTok, Reels, YouTube Shorts) builds its main scroll surface on it, not on a
-/// declarative list.
-///
-/// Reads `ReelsViewModel` — the same `ObservableObject` `ReelsView` binds to — through raw
-/// Combine (`$property.sink`) instead of a SwiftUI property wrapper. Same MVVM contract, proof
-/// it doesn't care which UI framework is on the other end of it.
+// MARK: - 为什么 Reels 这一屏用 UIKit / Why this one screen drops down to UIKit
+//
+// 全 app 默认 SwiftUI，只有这个竖向全屏 feed 的"滚动外壳"用 UIKit `UICollectionView`，cell 里面
+// 的页面内容仍然是 SwiftUI（`ReelsPageCell` 用 `UIHostingConfiguration` 托管 `ReelsPageView`）。
+// 这是路线图第 37 行"遇到性能瓶颈时局部切 UIKit"那条原则的具体落地：只下沉真正需要 UIKit 的那一层，
+// 只下沉这一屏。
+//
+// **方法论 / How to decide**: 不是"UIKit 更快"这种笼统判断，而是逐项问"这个界面需要的能力，声明式
+// 框架给不给"。生成表单、进度、结果列表这类"状态驱动的界面"，SwiftUI 更直接、迭代更快；无限长、需要
+// 复用、预取、精确手势仲裁的滚动面，才值得付出多维护一种范式 + 一层桥接的代价。决定之前先量：同样的
+// feed 塞几百条，两个版本分别刷到底，看 Allocations 的内存曲线。
+//
+// **SwiftUI（`ScrollView` + `LazyVStack`）vs UIKit（`UICollectionView`），逐项对比**:
+//
+// 1. 无限 feed 的内存 / Memory over an endless feed
+//    - SwiftUI: `LazyVStack` 按需创建视图，但不像 cell 那样复用；刷得越深，留在内存里的越多。
+//    - UIKit: cell 复用，内存基本不随滚动深度增长。这是 feed 场景选 UIKit 的核心理由。
+//
+// 2. 预取 / Prefetching
+//    - SwiftUI: 没有预取接口，只能靠 `onAppear` 或滚动位置自己推算"下一个快要出现了"。
+//    - UIKit: `UICollectionViewDataSourcePrefetching` 的 `prefetchItemsAt` / `cancelPrefetchingForItemsAt`，
+//      可以把"下一首、下下一首的音频和封面"直接挂在系统给的时机上（和播放器"提前取 2 段"同一个思路）。
+//
+// 3. "停稳了"的时机 / Knowing the user actually settled on a page
+//    - SwiftUI: `scrollPosition(id:)` 手指划过的每一页都会报告，没有"现在停住了"这个事件，所以被删掉
+//      的 SwiftUI 版只能用 `.task(id:)` + 100ms `Task.sleep` + 取消来"猜"停稳（iOS 18 的
+//      `onScrollPhaseChange` 能改善，但时机仍由框架决定）。100ms 而不是 0、也不是轮播的 220ms：竖向
+//      feed 每划一次就整页提交，没有"边拖边犹豫"，只需要把一次快速连划合并成一次 `songBecameVisible`。
+//    - UIKit: `scrollViewDidEndDecelerating` / `scrollViewDidEndDragging(_:willDecelerate:)` 在真正停稳
+//      时各触发一次，见下面的 `UICollectionViewDelegate` 扩展。
+//
+// 4. 手势仲裁 / Gesture arbitration（长按 2 倍速 vs 翻页）
+//    - 这里踩过的坑（教训本身比哪个框架更重要）：
+//      a. 第一次：SwiftUI `.onLongPressGesture` + 调阈值（`maximumDistance` / `minimumDuration`）+
+//         `.scrollDisabled` / `.onChange` 兜底。两个识别器各自看同一串触摸、各自凭计时器和位移猜自己
+//         赢没赢，彼此没有协调，只是两个被调成"通常一致"的猜测。"通常"就是 bug：长按还在 pressing 的
+//         几毫秒里，ScrollView 已经开始翻页，`setPlaybackRate` 和换歌的 `load()/play()` 撞在同一个
+//         `AVAudioEngine` 上，直接崩溃；把阈值收紧防崩，反过来又把滚动弄死。
+//      b. 第二次：换成 `minimumDistance: 0` 的 `DragGesture` + `.simultaneousGesture`。更糟：ScrollView
+//         里的零距离拖拽会在 `UIScrollView` 自己的 pan 识别器看到触摸之前就抢走它。
+//      c. 正解：不赛跑。用 `UIGestureRecognizerDelegate` 的 `shouldBeRequiredToFailBy`，让翻页的 pan
+//         必须等长按"确定失败"才能开始（等价于 `panGestureRecognizer.require(toFail:)`）。真滑动在头几个
+//         点就超出 `allowableMovement`，长按立即失败、pan 正常开始，没有可感知的延迟；而识别器一旦失败
+//         就不能在同一次触摸里"复活"，所以已经在滚的触摸永远不会误入快进。真长按则被识别，"识别成功"
+//         不等于"失败"，所以这次触摸剩下的时间里 pan 结构上无法开始。
+//    - SwiftUI: 要拿到 c，必须用 iOS 18 的 `UIGestureRecognizerRepresentable` 桥回 UIKit，还只能按
+//      类型（`is UIPanGestureRecognizer`）匹配，看不到 ScrollView 真正的那个 pan 实例。
+//    - UIKit: 原生支持，直接对 `collectionView.panGestureRecognizer` 这个实例（`===`）声明关系。
+//
+// 5. 高频状态怎么进 cell / How high-frequency state reaches a cell
+//    - 原则（两边一样）：数据源 / snapshot 只描述"有哪些条目、什么顺序"；每秒变好几次的播放进度、
+//      播放状态，走"观察"直达 cell 内容，不走 `reconfigureItems`。
+//    - 这里的做法（Apple WWDC22 "Use SwiftUI with UIKit" 推荐的模式）：`UIHostingConfiguration`
+//      里的 `ReelsPageView` 用 `@ObservedObject` 观察 `ReelsViewModel`，数据一变 SwiftUI 自己更新那块
+//      视图，不需要 UIKit 侧重建 configuration。早先版本用 `CombineLatest4` 订阅进度，每 0.2 秒
+//      `reconfigureItems` 一次，等于每秒 5 次重跑 cell registration、重建 hosting 内容，就是把高频
+//      状态塞进了数据源：错误的数据流，跟"有没有卡"无关。
+//
+// 6. 生成流程这类表单 / 进度界面
+//    - SwiftUI 明显更好：`@Observable` + async/await，状态驱动，写起来短，迭代快。
+//    - UIKit 啰嗦，没有优势。
+//
+// 7. 团队与一致性
+//    - SwiftUI: 全 app 一种范式，上手快。
+//    - UIKit: 多一种范式，多一层 SwiftUI ↔ UIKit 桥（`ReelsUIKitScreen` + `UIHostingConfiguration`）要维护。
+//
+// **结论 / Verdict**: app 整体 SwiftUI；只有"无限、复用、预取、精确手势"的 feed 外壳下沉 UIKit，cell
+// 内容仍用 SwiftUI。反过来什么时候该选 SwiftUI：feed 只有几十条精选、或者团队只会 SwiftUI，那么
+// SwiftUI 版更短、和其他页面一致，就该用它。
+//
+// 读 `ReelsViewModel`（`ObservableObject`）的方式也分两种，同一个 MVVM 契约：这里（UIKit 侧）只用原始
+// Combine `$songs.sink` 订阅"条目列表变了"这一件事；cell 内容（SwiftUI 侧）用 `@ObservedObject` 订阅其余状态。
 public final class ReelsCollectionViewController: UIViewController {
     private typealias DataSource = UICollectionViewDiffableDataSource<Int, Song>
     private typealias Snapshot = NSDiffableDataSourceSnapshot<Int, Song>
@@ -23,7 +82,6 @@ public final class ReelsCollectionViewController: UIViewController {
     private let viewModel: ReelsViewModel
     private var cancellables = Set<AnyCancellable>()
     private var hasTriggeredInitialVisibility = false
-    private var isFastForwarding = false
 
     private lazy var collectionView: UICollectionView = {
         let layout = UICollectionViewFlowLayout()
@@ -35,15 +93,21 @@ public final class ReelsCollectionViewController: UIViewController {
         view.showsVerticalScrollIndicator = false
         view.backgroundColor = .black
         // Full-bleed per page — the tab bar floats on top as a translucent overlay (set up at
-        // the `ReelsUIKitScreen` call site), same visual contract as the SwiftUI version.
+        // the `ReelsUIKitScreen` call site). The tab bar is never hidden: an earlier pass hid it
+        // for a "fuller" screen, which left no way to leave this tab at all. "Full screen" means
+        // the content reaches every edge, not that the tab bar gets suppressed.
         view.contentInsetAdjustmentBehavior = .never
         view.delegate = self
         return view
     }()
 
+    /// The cell registration runs only when a cell is dequeued for an item (first appearance or
+    /// reuse) — never on a playback tick. Everything that changes while a page is on screen
+    /// reaches it through `@ObservedObject` inside `ReelsPageView` (point 5 above).
     private lazy var dataSource: DataSource = {
-        let registration = UICollectionView.CellRegistration<ReelsPageCell, Song> { [weak self] cell, indexPath, song in
-            self?.configure(cell: cell, song: song, index: indexPath.item)
+        let registration = UICollectionView.CellRegistration<ReelsPageCell, Song> { [weak self] cell, _, song in
+            guard let self else { return }
+            cell.configure(song: song, viewModel: self.viewModel)
         }
         return DataSource(collectionView: collectionView) { collectionView, indexPath, song in
             collectionView.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: song)
@@ -66,7 +130,7 @@ public final class ReelsCollectionViewController: UIViewController {
         collectionView.frame = view.bounds
         view.addSubview(collectionView)
         configureFastForwardGesture()
-        observeViewModel()
+        observeSongs()
     }
 
     public override func viewDidLayoutSubviews() {
@@ -85,22 +149,12 @@ public final class ReelsCollectionViewController: UIViewController {
 
     // MARK: - Combine
 
-    private func observeViewModel() {
+    /// The only thing UIKit subscribes to: the list of items. Structure goes through the
+    /// diffable snapshot; per-page state does not (point 5 above).
+    private func observeSongs() {
         viewModel.$songs
             .receive(on: DispatchQueue.main)
             .sink { [weak self] songs in self?.apply(songs: songs) }
-            .store(in: &cancellables)
-
-        Publishers.CombineLatest4(
-            viewModel.$currentSongID, viewModel.$isPlaying, viewModel.$currentTime, viewModel.$duration
-        )
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] _, _, _, _ in self?.reconfigureCurrentSong() }
-        .store(in: &cancellables)
-
-        viewModel.$coverImagesBySongID
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.reconfigureVisibleSongs() }
             .store(in: &cancellables)
     }
 
@@ -113,44 +167,6 @@ public final class ReelsCollectionViewController: UIViewController {
         guard !hasTriggeredInitialVisibility, let first = songs.first else { return }
         hasTriggeredInitialVisibility = true
         viewModel.songBecameVisible(first)
-    }
-
-    /// Precise, local cell invalidation — `reconfigureItems` re-runs just these items' cell
-    /// registration closure for whichever of them are already on screen, instead of SwiftUI's
-    /// "any observed property changed → recompute the whole row's `body`."
-    private func reconfigure(songIDs: [String]) {
-        guard !songIDs.isEmpty else { return }
-        var snapshot = dataSource.snapshot()
-        let items = snapshot.itemIdentifiers.filter { songIDs.contains($0.id) }
-        guard !items.isEmpty else { return }
-        snapshot.reconfigureItems(items)
-        dataSource.apply(snapshot, animatingDifferences: false)
-    }
-
-    private func reconfigureCurrentSong() {
-        guard let currentSongID = viewModel.currentSongID else { return }
-        reconfigure(songIDs: [currentSongID])
-    }
-
-    private func reconfigureVisibleSongs() {
-        let visibleSongIDs = collectionView.indexPathsForVisibleItems.compactMap { dataSource.itemIdentifier(for: $0)?.id }
-        reconfigure(songIDs: visibleSongIDs)
-    }
-
-    private func configure(cell: ReelsPageCell, song: Song, index: Int) {
-        let isCurrent = song.id == viewModel.currentSongID
-        cell.configure(
-            song: song,
-            coverData: viewModel.coverImagesBySongID[song.id],
-            isCurrent: isCurrent,
-            isPlaying: viewModel.isPlaying && isCurrent,
-            currentTime: isCurrent ? viewModel.currentTime : 0,
-            duration: isCurrent ? viewModel.duration : 0,
-            pageLabel: "\(index + 1) / \(dataSource.snapshot().numberOfItems)",
-            overlaysHidden: isCurrent && isFastForwarding,
-            onTogglePlayPause: { [weak self] in self?.viewModel.togglePlayPause() },
-            onSeek: { [weak self] in self?.viewModel.seek(to: $0) }
-        )
     }
 
     // MARK: - Long-press-to-fast-forward
@@ -166,17 +182,11 @@ public final class ReelsCollectionViewController: UIViewController {
     @objc private func handleFastForwardGesture(_ recognizer: UILongPressGestureRecognizer) {
         switch recognizer.state {
         case .began, .changed:
-            setFastForwarding(true)
+            viewModel.setFastForward(true)
         default:
-            setFastForwarding(false)
+            // .ended, .cancelled, .failed, .possible — none of these mean "still fast-forwarding".
+            viewModel.setFastForward(false)
         }
-    }
-
-    private func setFastForwarding(_ isFastForwarding: Bool) {
-        guard self.isFastForwarding != isFastForwarding else { return }
-        self.isFastForwarding = isFastForwarding
-        viewModel.setFastForward(isFastForwarding)
-        reconfigureCurrentSong()
     }
 }
 
@@ -198,10 +208,8 @@ extension ReelsCollectionViewController: UICollectionViewDelegate {
     /// Fires exactly once per real settle — a fling re-fires this once it actually stops, a
     /// drag that ends with no fling never reaches this at all (see
     /// `scrollViewDidEndDragging(_:willDecelerate:)` below for that case). This is the precise
-    /// callback the SwiftUI version doesn't have: `ReelsView` has to fake the same "did the user
-    /// actually settle here" signal with a 100ms `Task.sleep` + cancellation race, because
-    /// `scrollPosition(id:)` just reports every page the finger passes over, continuously, with
-    /// no "and now it's stopped" event of its own.
+    /// "the user settled here" callback that SwiftUI's `scrollPosition(id:)` doesn't have
+    /// (point 3 above).
     public func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         handleSettledPaging(scrollView)
     }
@@ -222,13 +230,11 @@ extension ReelsCollectionViewController: UICollectionViewDelegate {
 }
 
 extension ReelsCollectionViewController: UIGestureRecognizerDelegate {
-    /// The direct, non-bridged version of what `FastForwardPressGesture` (SwiftUI) needs
-    /// `UIGestureRecognizerRepresentable` to reach: a real `UIGestureRecognizerDelegate`
-    /// `shouldBeRequiredToFailBy` relationship against the collection view's own pan gesture, so
-    /// paging cannot begin until this long-press has definitively failed — the same
-    /// `panGestureRecognizer.require(toFail:)` precedence every native paging feed uses,
-    /// written directly against a real instance (`===`) instead of matching by type through a
-    /// SwiftUI interop layer that never gets to see the actual recognizer.
+    /// Point 4c above, written directly: paging's pan gesture may not begin until this long-press
+    /// has definitively failed. Matched against the real instance (`===`), which a SwiftUI
+    /// `UIGestureRecognizerRepresentable` can't do — it only sees other recognizers by type.
+    /// UIKit queries this for every other in-flight recognizer (button taps, the scrub `Slider`,
+    /// the pan); only the collection view's own pan is made to wait.
     public func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer

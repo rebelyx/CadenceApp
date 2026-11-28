@@ -5,12 +5,57 @@ import SwiftUI
 import UIKit
 #endif
 
+// MARK: - MVVM: View
+//
+// 绑定的是 `@ObservedObject`，不是别的 Feature 用的 `let` / `@Bindable`——因为
+// `viewModel: ReelsViewModel` 是 `ObservableObject`（Combine 那一套），不是 `@Observable` 宏
+// 生成的类型，属性包装器必须跟 ViewModel 自己选的可观察机制配对，不能混用。除此之外仍然是标准的
+// MVVM View：只读 ViewModel 的状态来渲染，唯一改状态的入口是调用它的方法。
+//
+// **高频状态怎么进 cell**（见 `ReelsCollectionViewController` 顶部第 5 点）：这个 View 托管在
+// `UIHostingConfiguration` 里，由它自己观察 ViewModel，进度每 0.2 秒一变时 SwiftUI 只更新受影响的
+// 部分，UIKit 侧不需要 `reconfigureItems`。
+//
+// **ObservableObject 的粒度问题和应对**：`objectWillChange` 是整个对象一个信号，任何 `@Published`
+// 变了，所有观察它的 View 都会重算 `body`（`@Observable` 是按属性追踪，没有这个问题）。所以这里
+// 拆成两层：外层 `ReelsPageView` 只做"从 ViewModel 取出这一页需要的值"这件便宜的事；真正的布局在
+// 只接收值的 `ReelsPageContent` 里，封面再下沉到 `ReelsCoverView`。SwiftUI 比较子 View 的输入，
+// 输入没变就跳过它的 `body`，所以进度一跳，只有当前页的进度条那一小块真正重算，封面不会。
+struct ReelsPageView: View {
+    let song: Song
+    @ObservedObject var viewModel: ReelsViewModel
+
+    var body: some View {
+        let isCurrent = song.id == viewModel.currentSongID
+        ReelsPageContent(
+            song: song,
+            coverData: viewModel.coverImagesBySongID[song.id],
+            isCurrent: isCurrent,
+            isPlaying: isCurrent && viewModel.isPlaying,
+            currentTime: isCurrent ? viewModel.currentTime : 0,
+            duration: isCurrent ? viewModel.duration : 0,
+            pageLabel: pageLabel,
+            overlaysHidden: isCurrent && viewModel.isFastForwarding,
+            onTogglePlayPause: { viewModel.togglePlayPause() },
+            onSeek: { viewModel.seek(to: $0) }
+        )
+    }
+
+    /// Derived from the ViewModel's song list, not passed in at cell-configure time: the cell
+    /// registration only reruns on dequeue, so a position baked in there would go stale if the
+    /// list ever changed while this page stayed on screen.
+    private var pageLabel: String {
+        let position = (viewModel.songs.firstIndex { $0.id == song.id } ?? 0) + 1
+        return "\(position) / \(viewModel.songs.count)"
+    }
+}
+
 /// One full-screen page. First pass at this used a plain fixed `.padding(.bottom, 40)` for the
 /// title/artist block, which clipped against the home indicator / hidden-tab-bar area on real
 /// layout — a guessed constant instead of the actual safe area. Reads `proxy.safeAreaInsets`
 /// via `GeometryReader` instead, so the text block clears whatever the device's real safe area
 /// is, not a number that happened to look fine in one screenshot.
-struct ReelsPageView: View {
+private struct ReelsPageContent: View {
     let song: Song
     let coverData: Data?
     let isCurrent: Bool
@@ -25,7 +70,7 @@ struct ReelsPageView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .bottom) {
-                cover
+                ReelsCoverView(coverData: coverData)
                     .frame(width: proxy.size.width, height: proxy.size.height)
                     .clipped()
 
@@ -35,8 +80,8 @@ struct ReelsPageView: View {
                     endPoint: .bottom
                 )
 
-                // Top-CENTER page indicator ("2 / 9") — the affordance a real Reels/TikTok feed
-                // always has, so the viewer knows there's more than one item without swiping
+                // Top-CENTER page indicator ("2 / 9") — the affordance a full-screen feed always
+                // has, so the viewer knows there's more than one item without swiping
                 // blind. Centered, not top-leading: the system status bar's clock already owns
                 // the top-left corner, and the first pass collided with it there.
                 //
@@ -62,8 +107,8 @@ struct ReelsPageView: View {
                 // Bottom scrub bar + title/artist row + play-state badge. Padding is
                 // `proxy.safeAreaInsets.bottom` plus a generous flat margin, not just the raw
                 // inset: that measured correctly *only* while the tab bar was hidden (home
-                // indicator alone, ~34pt); with the tab bar restored as a floating overlay (see
-                // `ReelsView`), the reported inset didn't grow to match the now-larger overlap,
+                // indicator alone, ~34pt); with the tab bar restored as a floating overlay, the
+                // reported inset didn't grow to match the now-larger overlap,
                 // and text tucked back in underneath it. Same lesson as the top indicator's
                 // constant above: don't keep chasing a "properly reactive" safe-area value
                 // through `.ignoresSafeArea()` + `containerRelativeFrame` when a generous fixed
@@ -121,16 +166,34 @@ struct ReelsPageView: View {
         .background(Color.black)
         .animation(.easeInOut(duration: 0.15), value: overlaysHidden)
     }
+}
 
-    @ViewBuilder
-    private var cover: some View {
+/// Decodes the JPEG off the main thread, once per distinct `coverData`. `UIImage(data:)` inside
+/// `body` would decode on the main thread every time `body` ran; `byPreparingForDisplay()`
+/// returns an already-decoded image, so drawing it later costs nothing extra on the main thread.
+private struct ReelsCoverView: View {
+    let coverData: Data?
+    #if canImport(UIKit)
+    @State private var image: UIImage?
+    #endif
+
+    var body: some View {
         #if canImport(UIKit)
-        if let coverData, let uiImage = UIImage(data: coverData) {
-            Image(uiImage: uiImage)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } else {
-            Color.secondary.opacity(0.2)
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Color.secondary.opacity(0.2)
+            }
+        }
+        .task(id: coverData) {
+            guard let coverData else {
+                image = nil
+                return
+            }
+            image = await UIImage(data: coverData)?.byPreparingForDisplay()
         }
         #else
         Color.secondary.opacity(0.2)

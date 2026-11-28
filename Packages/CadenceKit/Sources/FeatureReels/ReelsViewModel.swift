@@ -28,6 +28,10 @@ public final class ReelsViewModel: ObservableObject {
     @Published public private(set) var isPlaying = false
     @Published public private(set) var currentTime: TimeInterval = 0
     @Published public private(set) var duration: TimeInterval = 0
+    /// Owned here, not by the view controller: the page's overlay (hide controls, show "2x")
+    /// observes it the same way it observes playback state, so the controller never has to
+    /// push it into cells by hand.
+    @Published public private(set) var isFastForwarding = false
 
     private let catalog: any CombineSongCatalogFetching
     private let imageFetcher: any CombineImageFetching
@@ -199,17 +203,15 @@ public final class ReelsViewModel: ObservableObject {
         engine.seek(to: time)
     }
 
-    /// Long-press-to-fast-forward, the standard Reels/TikTok gesture: hold anywhere on the
+    /// Long-press-to-fast-forward, the standard short-video feed gesture: hold anywhere on the
     /// current page to preview at 2x while the floating controls get out of the way, let go to
     /// snap back to normal speed.
-    private var lastFastForwardState = false
     public func setFastForward(_ isFastForwarding: Bool) {
-        // Cheap idempotency guard: `pressing` can report the same boolean more than once
-        // (SwiftUI doesn't guarantee it only fires on actual transitions), and this is exactly
-        // the call a prior crash traced back to overlapping with a song change on the same
-        // `AVAudioEngine` — no reason to issue a redundant `setPlaybackRate` on top of that.
-        guard isFastForwarding != lastFastForwardState else { return }
-        lastFastForwardState = isFastForwarding
+        // Idempotency guard: a long-press recognizer reports `.changed` many times while held,
+        // and `setPlaybackRate` is exactly the call a prior crash traced back to overlapping
+        // with a song change on the same `AVAudioEngine`, so only real transitions reach it.
+        guard isFastForwarding != self.isFastForwarding else { return }
+        self.isFastForwarding = isFastForwarding
         engine.setPlaybackRate(isFastForwarding ? 2.0 : 1.0)
     }
 

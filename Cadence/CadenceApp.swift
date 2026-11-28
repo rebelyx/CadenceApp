@@ -57,10 +57,9 @@ private struct RootView: View {
             .tabItem { Label("Player", systemImage: "play.circle") }
             .tag(Tab.player)
 
-            // `ReelsUIKitScreen` (UIKit `UICollectionView`), not `ReelsView` (SwiftUI) — the
-            // latter is kept, still compiles, just no longer called; see
+            // `ReelsUIKitScreen` bridges to a UIKit `UICollectionView` feed. See
             // `ReelsCollectionViewController`'s doc comment for why a vertical feed is the one
-            // screen in this app that's worth the switch.
+            // screen in this app that's worth dropping down to UIKit.
             ReelsUIKitScreen(viewModel: reelsViewModel)
                 .ignoresSafeArea()
                 .tabItem { Label("Reels", systemImage: "play.square.stack") }
@@ -68,9 +67,10 @@ private struct RootView: View {
         }
         // Reels wants exclusive audio focus while it's the active tab (its whole premise is
         // "the video/audio you're looking at right now"), so entering it pauses whatever
-        // Player was doing. The reverse direction needs no code here: `ReelsView.onDisappear`
-        // already pauses its own engine whenever the tab is left, TabView tears down/rebuilds
-        // tab content on switch either way. FeatureLibrary/FeaturePlayer/FeatureReels still
+        // Player was doing. The reverse direction needs no code here:
+        // `ReelsCollectionViewController.viewWillDisappear` pauses its own engine whenever the
+        // tab is left. (TabView does NOT tear tab content down on switch: the Reels view
+        // controller lives for the whole session, measured in Track 5.) FeatureLibrary/FeaturePlayer/FeatureReels still
         // never import each other — this cross-feature coordination lives only here, in the
         // composition root that already owns both view models.
         .onChange(of: selectedTab) { _, newValue in

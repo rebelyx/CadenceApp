@@ -26,14 +26,15 @@ Source-of-truth map:
 | 4 Catalog + async images + cancellation | built | `LibraryView`/`LibraryViewModel`, `.task(id:)` cancellation, `CachingImageFetcher`, `DiskSongCatalogCache` |
 | 5 Instruments (leaks + jank) | done on simulator | one leak and one jank found, fixed, before/after recorded: `docs/perf/README.md`. Animation Hitches and the Leaks cycle view need a real device |
 | 6 Interview narrative | NOT started | — |
-| 7 MVVM + Combine + Reels | built | Combine fetchers, `ReelsViewModel` (`ObservableObject`), Reels tab (UIKit `UICollectionView` via `ReelsUIKitScreen`; SwiftUI `ReelsView` kept but uncalled) |
+| 7 MVVM + Combine + Reels | built | Combine fetchers, `ReelsViewModel` (`ObservableObject`), Reels tab (UIKit `UICollectionView` via `ReelsUIKitScreen`, SwiftUI page content via `UIHostingConfiguration`; SwiftUI-vs-UIKit tradeoff written up at the top of `ReelsCollectionViewController.swift`) |
 
 App shape: three tabs (Library / Player / Reels). Library tap loads the shared `QueueStore` and
 switches to Player; entering Reels pauses Player. Feature modules never import each other.
 
 ## Settled conclusions (don't relitigate)
-- Reels hold-to-fast-forward vs paging scroll: `UIGestureRecognizerRepresentable` +
-  `shouldBeRequiredToFailBy` (`FastForwardPressGesture.swift`). Tuning SwiftUI gestures, `.simultaneousGesture`, and `.scrollDisabled(state)` were all dead ends.
+- Reels hold-to-fast-forward vs paging scroll: `shouldBeRequiredToFailBy` against the collection
+  view's pan (`ReelsCollectionViewController`). Tuning SwiftUI gestures, `.simultaneousGesture`, and `.scrollDisabled(state)` were all dead ends.
+- High-frequency state (playback progress) reaches cells by observation, never through diffable `reconfigureItems`.
 - Combine + `@MainActor`: closures in a `@MainActor` class inherit isolation. Mark Combine closures `@Sendable` and hop with a real `Task { @MainActor in }`.
 - `AVAudioPlayerNode.scheduleBuffer`: use `.dataRendered`, not the default `.dataConsumed`.
 - Don't invent UI tiers (extra screens) just to create a talking point.

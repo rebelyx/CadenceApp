@@ -11,32 +11,13 @@ import UIKit
 /// scroll-performance or precise-lifecycle requirement of its own, so re-deriving it in UIKit
 /// would just be busywork; the thing that actually needed UIKit was the scroll view and its
 /// gesture/visibility callbacks, not every pixel on screen.
+///
+/// Configured once per dequeue (first appearance or reuse), never per playback tick: the hosted
+/// `ReelsPageView` observes the ViewModel itself and updates in place when its state changes.
 final class ReelsPageCell: UICollectionViewCell {
-    func configure(
-        song: Song,
-        coverData: Data?,
-        isCurrent: Bool,
-        isPlaying: Bool,
-        currentTime: TimeInterval,
-        duration: TimeInterval,
-        pageLabel: String,
-        overlaysHidden: Bool,
-        onTogglePlayPause: @escaping () -> Void,
-        onSeek: @escaping (TimeInterval) -> Void
-    ) {
+    func configure(song: Song, viewModel: ReelsViewModel) {
         contentConfiguration = UIHostingConfiguration {
-            ReelsPageView(
-                song: song,
-                coverData: coverData,
-                isCurrent: isCurrent,
-                isPlaying: isPlaying,
-                currentTime: currentTime,
-                duration: duration,
-                pageLabel: pageLabel,
-                overlaysHidden: overlaysHidden,
-                onTogglePlayPause: onTogglePlayPause,
-                onSeek: onSeek
-            )
+            ReelsPageView(song: song, viewModel: viewModel)
         }
         .margins(.all, 0)
     }

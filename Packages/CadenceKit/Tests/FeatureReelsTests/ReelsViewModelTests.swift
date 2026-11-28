@@ -39,6 +39,7 @@ private final class StubEngine: AudioEnginePlaying, PlaybackRateControlling, @un
     private(set) var loadedURLs: [URL] = []
     private(set) var playCallCount = 0
     private(set) var lastRate: Float = 1.0
+    private(set) var rateCallCount = 0
 
     init() {
         var continuation: AsyncStream<PlaybackState>.Continuation!
@@ -61,7 +62,10 @@ private final class StubEngine: AudioEnginePlaying, PlaybackRateControlling, @un
 
     func seek(to time: TimeInterval) {}
     func setVolume(_ volume: Float) {}
-    func setPlaybackRate(_ rate: Float) { lastRate = rate }
+    func setPlaybackRate(_ rate: Float) {
+        lastRate = rate
+        rateCallCount += 1
+    }
 }
 
 @MainActor
@@ -149,7 +153,9 @@ final class ReelsViewModelTests: XCTestCase {
         XCTAssertEqual(engine.playCallCount, 2)
     }
 
-    /// Long-press-to-fast-forward: holding sets 2x, letting go snaps back to 1x.
+    /// Long-press-to-fast-forward: holding sets 2x, letting go snaps back to 1x, and the page
+    /// overlay's `isFastForwarding` follows. A repeated `.changed` report must not re-issue the
+    /// rate change.
     func testSetFastForwardChangesEnginePlaybackRate() {
         let engine = StubEngine()
         let viewModel = ReelsViewModel(
@@ -162,9 +168,14 @@ final class ReelsViewModelTests: XCTestCase {
 
         viewModel.setFastForward(true)
         XCTAssertEqual(engine.lastRate, 2.0)
+        XCTAssertTrue(viewModel.isFastForwarding)
+
+        viewModel.setFastForward(true)
+        XCTAssertEqual(engine.rateCallCount, 1, "a repeated report while held must not call setPlaybackRate again")
 
         viewModel.setFastForward(false)
         XCTAssertEqual(engine.lastRate, 1.0)
+        XCTAssertFalse(viewModel.isFastForwarding)
     }
 }
 
