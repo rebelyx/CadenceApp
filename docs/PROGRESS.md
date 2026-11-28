@@ -1,0 +1,45 @@
+# Cadence — Current State
+
+Re-derived from the repo on 2026-11-28 (the old 587-line log was dropped as stale).
+
+Audio files (about 1 GB of WAV) are not in git: keep them in `Cadence/Resources/Audio/`.
+
+Source-of-truth map:
+- Roadmap / track definitions: `MiniApp练手.md` (the user's file; I don't edit it unasked)
+- Architecture: `docs/adr/0001-architecture-overview.md`
+- Current state: this file, and the code itself
+
+## Verified on 2026-11-28
+- `swift build` (Packages/CadenceKit): passes
+- `swift test` on host: 59 tests, 0 failures (re-run after Track 5 changes)
+- `xcodebuild` for generic iOS Simulator: BUILD SUCCEEDED
+- Not re-run: iOS-only / audio-hardware tests, on-device behavior.
+
+## Tracks
+| Track | Status | What exists in code |
+|---|---|---|
+| 0 Skeleton / modular SPM | built | `Packages/CadenceKit` (CoreDomain, CoreAudioEngine, CoreNetworking, CoreCache, FeatureLibrary, FeaturePlayer, FeatureReels); `AppComposer` is the composition root |
+| 1 Audio engine | built | `AVEngineAudioPlayer`, `AudioSessionInterruptionCoordinator` (interruption + route change) |
+| 2 Chunked streaming + weak network | built | `StreamingAudioEnginePlayer` (`.dataRendered`, N+2 prefetch), simulated CDN via `URLProtocol`, retry/backoff, `LRUChunkCache` |
+| 3 Playback queue | built | `PlaybackQueue` (keyed by `currentSongID`), `QueueReducer`, `QueueStore`, `QueueView` |
+| 3.5 Carousel | built, inline | `CarouselView` is embedded in `PlayerView`'s cover slot: no push, no extra screen. 220ms debounce via `.task(id:)`. Edge-swipe-vs-back arbitration was dropped on purpose |
+| 4 Catalog + async images + cancellation | built | `LibraryView`/`LibraryViewModel`, `.task(id:)` cancellation, `CachingImageFetcher`, `DiskSongCatalogCache` |
+| 5 Instruments (leaks + jank) | done on simulator | one leak and one jank found, fixed, before/after recorded: `docs/perf/README.md`. Animation Hitches and the Leaks cycle view need a real device |
+| 6 Interview narrative | NOT started | — |
+| 7 MVVM + Combine + Reels | built | Combine fetchers, `ReelsViewModel` (`ObservableObject`), Reels tab (UIKit `UICollectionView` via `ReelsUIKitScreen`; SwiftUI `ReelsView` kept but uncalled) |
+
+App shape: three tabs (Library / Player / Reels). Library tap loads the shared `QueueStore` and
+switches to Player; entering Reels pauses Player. Feature modules never import each other.
+
+## Settled conclusions (don't relitigate)
+- Reels hold-to-fast-forward vs paging scroll: `UIGestureRecognizerRepresentable` +
+  `shouldBeRequiredToFailBy` (`FastForwardPressGesture.swift`). Tuning SwiftUI gestures, `.simultaneousGesture`, and `.scrollDisabled(state)` were all dead ends.
+- Combine + `@MainActor`: closures in a `@MainActor` class inherit isolation. Mark Combine closures `@Sendable` and hop with a real `Task { @MainActor in }`.
+- `AVAudioPlayerNode.scheduleBuffer`: use `.dataRendered`, not the default `.dataConsumed`.
+- Don't invent UI tiers (extra screens) just to create a talking point.
+- Bash sandbox blocks CoreAudio HAL: audio tests and simulator launches need the sandbox off.
+- `xcodebuild build` does not install: `simctl install` before launch. Simulator tap coordinates are points (pixel / 3).
+
+## Open items
+1. Track 6. Track 5 on a real device (Hitches, Leaks), if wanted.
+2. `MiniApp练手.md` sections 3 and 4 don't cover Track 7 (user's file; edit only if asked).
