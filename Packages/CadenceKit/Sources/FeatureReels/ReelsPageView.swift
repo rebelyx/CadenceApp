@@ -136,13 +136,18 @@ private struct ReelsPageContent: View {
 
                         // Was purely decorative at first — looked exactly like a button, tapping
                         // it did nothing. Now a real play/pause toggle for the current song.
+                        //
+                        // 按钮图标表示"点了会发生什么"，不是"现在是什么状态"（HIG 的通用约定，
+                        // Player 页的大按钮也是这样）：播放中显示暂停，暂停时显示播放。早先版本播放中
+                        // 显示喇叭、暂停时显示暂停，把状态和动作混在一起，用户看到暂停图标会以为在播。
                         Button(action: onTogglePlayPause) {
-                            Image(systemName: isPlaying ? "speaker.wave.2.fill" : "pause.fill")
+                            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                                 .font(.title3)
                                 .frame(width: 40, height: 40)
                                 .background(.white.opacity(0.18), in: Circle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(isPlaying ? "Pause" : "Play")
                     }
                 }
                 .padding(.horizontal, 20)
