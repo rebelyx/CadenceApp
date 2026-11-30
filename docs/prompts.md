@@ -272,3 +272,72 @@ and fling while audio plays.
 ## Out of scope now
 Likes, comments, sharing, video, visual polish.
 ```
+
+---
+
+## Prompt 5 — Wrap-up: whole-app acceptance, simplification, hygiene
+
+为什么这样写:三个 tab 各自验收过,不代表整个 app 没问题——跨 tab 的音频焦点、生命周期、内存只有放在一起才看得到。本项目收尾时还暴露了另外三类问题:过度设计(只有一个实现的抽象、复制了三份的重试循环、和值类型重叠的 reducer)、残留物(改名后的旧工程文件、只为练习存在的死代码)、命名卫生(代码和文档里出现现有产品名)。同时注释是复习教材,删之前必须区分"死代码"和"故意保留的对照教材"。这一条把这些写成可检查的完成标准。
+Why it is written this way: three per-tab gates don't prove the whole app works — cross-tab audio focus, lifecycle, and memory only show up together. This project's wrap-up also surfaced over-engineering (single-implementation abstractions, a retry loop copied three times, a reducer overlapping its value type), leftovers (stale project files after a rename, exercise-only dead code), and naming hygiene (existing product names in code and docs). Comments are study material, so deletion must distinguish dead code from intentional teaching contrasts. This prompt turns all of that into checkable done criteria.
+
+```text
+# Task: wrap up the app. Prerequisite: all three tab acceptance gates passed.
+Do not add features.
+
+## 1. Whole-app acceptance
+Run one continuous session in the simulator and record the result of each step:
+Library tap → Player plays → Next → auto-advance at track end → open Feed (Player pauses,
+Feed plays) → hold 2x → swipe → back to Player (Feed pauses; Player resumes only per the
+audio-focus rules) → back to Feed (continues) → relaunch offline (cached Library shows,
+playback errors are surfaced, no crash).
+Instruments over the same session: Allocations (no growth across repeated tab round trips;
+count live instances of each view model and engine — expect exactly one each), Time Profiler
+(no main-thread decode or audio scheduling). On a real device if available: Leaks,
+Animation Hitches. Report numbers, not impressions.
+
+## 2. Simplification review
+Spawn an independent reviewer that has not seen your conclusions. Give it the code and
+docs/ARCHITECTURE.md. Ask it to list, with file:line:
+- abstractions with one implementation and no test double or documented reason;
+- duplicated logic (same algorithm in more than one place);
+- types whose responsibilities overlap;
+- state stored in two places.
+For each finding decide fix / keep, with a one-line reason. Fix, then rerun all tests.
+Treat a reviewer's list as hypotheses: verify each against the code before acting.
+
+## 3. Dead code vs teaching material
+Comments and contrasting implementations in this repo are study material.
+- Before deleting anything unused, read its comments. If it is documented as an intentional
+  contrast (e.g. the same thing written two ways), keep it.
+- Delete only code that is unused and undocumented, or that existed only for a finished
+  exercise; record where it lives in git history (`git log -S`).
+- Every non-obvious decision has a comment stating why, and the alternative that was
+  rejected and why. Add missing ones; do not trim existing ones.
+
+## 4. Hygiene
+- No existing app, product, or company names anywhere: code, comments, identifiers, bundle
+  IDs, URL schemes, docs. Use generic descriptions ("vertical short-form feed").
+  Verify with a case-insensitive search and list every remaining hit with a reason.
+- No leftover artifacts: stale project files from renames, unused targets/schemes, build
+  products in the repo, orphaned assets. Verify from a fresh clone.
+- Commit messages: one line, no attribution trailers.
+
+## 5. Documentation
+- docs/ARCHITECTURE.md matches the code (module graph, data flows, decisions).
+- docs/VERIFICATION.md: one row per definition-of-done item from Prompts 1, 3, 4 and this
+  prompt → evidence → verified / not verified + why.
+- docs/PROGRESS.md: settled conclusions (rules not to relitigate) and open items only.
+  No history narration; history is in git.
+
+## Definition of done
+- A fresh clone builds and every test passes; paste the actual output.
+- Every whole-app step and Instruments check has a recorded result or an explicit
+  "not verified" with a reason.
+- Every simplification finding is fixed or kept with a reason.
+- The product-name search returns no unexplained hits.
+- `git status` clean.
+
+## Human checkpoint (at most 5, with exact steps)
+Whole-app feel on a real device: tab switching with audio, lock-screen controls during
+Feed playback, a call interrupting each tab.
+```
