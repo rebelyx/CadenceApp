@@ -99,3 +99,90 @@ not as a request to patch that symptom.
 Every definition-of-done item has evidence or an explicit "not verified" with a reason.
 No open invariant violations.
 ```
+
+---
+
+## Prompt 3 — Tab 2: Player
+
+为什么这样写:Player 的风险集中在三处——音频引擎的状态发布、生命周期驱动的副作用、轮播的居中定义。本项目在这三处各踩过一次(跳过一首、切 tab 回来重播、轮播停在半路),所以这里把它们写成不变量和可测试的完成标准,而不是等它们出现再修。完成后用 Prompt 2 的验收流程过一遍。
+Why it is written this way: Player risk concentrates in three places — engine state publishing, lifecycle-driven effects, and the carousel's centering definition. This project hit each once (a skipped song, a restart on tab return, a carousel stopping off-center), so they are stated here as invariants and testable done criteria instead of being fixed after they appear. Run the Prompt 2 acceptance procedure afterwards.
+
+```text
+# Task: build Tab 2 (Player). Prerequisite: the Tab 1 acceptance gate passed.
+
+## Product
+- Tapping a song in Library sets the play queue to the Library list starting at that song and
+  switches to the Player tab.
+- Player screen: horizontal cover carousel (current cover centered, neighbors peeking at the
+  edges), title/artist, scrub bar with elapsed/total time, previous / play-pause / next.
+- Queue sheet: reorder, delete, shuffle, repeat (off → all → one).
+- Lock screen / Control Center: now-playing info and play, pause, next, previous, scrub.
+- Track change crossfades; reaching the end of a track auto-advances per repeat mode.
+
+## Hard constraints
+Same as Prompt 1 (UIKit only, Swift 6 strict concurrency, iOS 18+, no third-party, MVVM, SPM
+feature modules that never import each other). Library → Player coordination lives only in
+the composition root.
+
+## Architecture invariants (apply the standard solution for each)
+- Queue as a value type with a pure reducer: `(Queue, Action) -> Queue`; mutators private.
+  Shuffle is the one non-pure action: isolate the randomness and document it.
+- Single source of truth: the queue store owns "which song is current". The carousel, the
+  Next button, auto-advance, and remote commands all change it only by sending actions;
+  no component keeps its own copy of the current index.
+- Audio engine behind a protocol. Chunked streaming from the mock CDN with a fixed read-ahead
+  window; buffers scheduled with `.dataRendered` completion; retry with backoff on every
+  network call, including the stream descriptor/format fetch.
+- Engine publishes playback state as one atomic snapshot per change (current item, time,
+  duration, isPlaying). "Track finished" is derived only from a consistent snapshot of the
+  current item, never from fields of two different tracks.
+- Playback as an explicit state machine (idle, loading, playing, paused, finished, failed).
+- Lifecycle-driven effects are idempotent: viewWillAppear / tab return never reloads or
+  restarts the song already loaded.
+- Peek carousel: snapping, programmatic scroll, and current-page detection use one centering
+  definition. Commit a song change only when scrolling settles (debounce), not for every page
+  passed during a fling.
+- Audio focus: an app-level coordinator owns which source may play (the Feed tab will be a
+  second source later). AVAudioSession interruptions pause and resume per defined rules;
+  route change "old device unavailable" (headphones unplugged) pauses.
+- Structured concurrency: a song change cancels all work for the previous song.
+
+## Decisions left to you
+Engine implementation (AVAudioEngine vs AVPlayer, with the reason), crossfade curve and
+duration, read-ahead size, carousel layout approach, state machine transition table, error
+UI. Before writing code, extend docs/ARCHITECTURE.md: engine data flow (fetch → decode →
+schedule → render), the state machine table, the queue action list, and each decision with a
+one-line reason. Then implement without stopping unless a decision changes product scope.
+
+## Definition of done (verify each; report which were verified and how)
+- Unit tests, each failing when its fix is reverted:
+  - queue: next/previous at both ends under each repeat mode; shuffle keeps the current song
+    current; deleting the current song selects a defined successor; reorder keeps the
+    current song.
+  - snapshot: a track change never produces a state where the new track looks finished.
+  - idempotency: starting the already-loaded song again does not reload or restart it.
+  - streaming: read-ahead keeps the configured number of chunks scheduled; a song change
+    cancels in-flight chunk fetches; a failed descriptor fetch is retried.
+  - audio focus: an interruption pauses; its end resumes only if playback was active before.
+- In the simulator, each with recorded result:
+  - Library tap → Player shows that song, carousel centered, audio starts.
+  - Next, Previous, auto-advance at track end (scrub near the end): carousel settles
+    centered on the new song; no song skipped.
+  - Slow drag 60% left and 60% right: commits and settles centered. Drag 25%: springs back,
+    song unchanged and not restarted.
+  - Fast fling across several covers: exactly one song change, for the page it settles on.
+  - Tab away and back: playback position continues, no restart.
+  - Network failure rate 50%: songs still start and play through.
+  - Queue sheet: reorder, delete, shuffle, repeat each reflected in the carousel and in what
+    plays next.
+- Instruments: no main-thread decode or audio scheduling stalls during a track change
+  (Time Profiler, per-symbol).
+- Report anything not verified explicitly.
+
+## Human checkpoint (at most 5, with exact steps)
+Crossfade feel; carousel swipe feel; on a real device: lock-screen controls, headphone
+unplug pause, interruption by a call or alarm.
+
+## Out of scope now
+Feed tab (Tab 3) content, downloads/offline audio, lyrics, visual polish.
+```
