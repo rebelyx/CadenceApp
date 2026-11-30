@@ -186,3 +186,89 @@ unplug pause, interruption by a call or alarm.
 ## Out of scope now
 Feed tab (Tab 3) content, downloads/offline audio, lyrics, visual polish.
 ```
+
+---
+
+## Prompt 4 — Tab 3: Feed
+
+为什么这样写:Feed 的风险在手势仲裁、"停稳"的判定、高频状态进 cell、离开/回来的恢复语义,以及和 Player 抢音频。本项目里长按二倍速 vs 翻页试了四次才落到失败依赖上,还因为两个引擎命令重叠崩过一次;进度每 0.2 秒 `reconfigureItems`;回来不自动播、加载中离开永远没声音;播放键图标表示状态而不是动作。这些全部写成不变量和完成标准。完成后用 Prompt 2 的验收流程过一遍。
+Why it is written this way: Feed risk is in gesture disambiguation, settle detection, high-frequency state reaching cells, leave/return resume semantics, and audio focus against the Player. This project took four attempts to land long-press-2x vs paging on a failure requirement, crashed once on overlapping engine commands, reconfigured cells every 0.2 s for progress, failed to resume on tab return, went permanently silent after leaving mid-load, and used a state icon on the play button. All of these are stated as invariants and done criteria. Run the Prompt 2 acceptance procedure afterwards.
+
+```text
+# Task: build Tab 3 (Feed). Prerequisite: the Player acceptance gate passed.
+
+## Product
+- Vertical full-screen paging feed of songs from a separate feed endpoint (paginated, same
+  mock API). One page per song: cover fills the screen, title/artist, page indicator,
+  scrub bar, play/pause button.
+- The page the user settles on plays from the start. Swiping to another page and back
+  restarts that page.
+- Press and hold anywhere on the page: play at 2x while held, hide the overlays and show a
+  "2x" badge; release returns to 1x. While held, the feed must not page.
+- Leaving the tab pauses; returning continues from the same position automatically, unless
+  the user had paused manually.
+- Entering the Feed pauses the Player; the Feed and Player never sound at the same time.
+
+## Hard constraints
+Same as Prompt 1. The tab bar stays visible over the full-bleed feed. Use a separate engine
+instance from the Player's.
+The Feed view model uses Combine (publishers + `ObservableObject`) on purpose, as a contrast
+with async/await elsewhere; bridge to async code with `Publisher.values`. Document the
+Combine + `@MainActor` isolation rule where it applies.
+
+## Architecture invariants (apply the standard solution for each)
+- Gesture disambiguation via a failure requirement: paging's pan must wait for the long-press
+  to fail (`shouldBeRequiredToFailBy` against the collection view's own pan, matched by
+  instance). No threshold tuning, timers, or scroll-disabling fallbacks.
+- Settle detection from `scrollViewDidEndDecelerating` and
+  `scrollViewDidEndDragging(_:willDecelerate: false)`: exactly one "page became current" per
+  settle, regardless of how many pages a fling passed.
+- Diffable snapshots describe structure only. Progress, isPlaying, and the 2x state reach the
+  visible cell by observation; the cell is configured once per dequeue and never
+  reconfigured per tick.
+- Engine commands (load, play, pause, seek, rate) are serialized; a rate change can never
+  overlap a load. Rate changes are idempotent: repeated "held" reports issue one change.
+- Resume semantics: track "selected item" separately from "item loaded in the engine". On
+  return: resume if playback was active or the load was pending; keep a manual pause;
+  reload anything whose load was cancelled by leaving.
+- Prefetch the next page's cover and audio with `UICollectionViewDataSourcePrefetching`;
+  cancel prefetches for pages scrolled away from.
+- Audio focus through the app-level coordinator from Prompt 3.
+- Toggle buttons show the action (pause while playing), with matching accessibility labels.
+
+## Decisions left to you
+Long-press duration and allowable movement, how cells observe the view model, prefetch depth,
+temp-file vs in-memory audio handoff to the engine, 2x implementation (with the reason).
+Before writing code, extend docs/ARCHITECTURE.md: the gesture dependency graph, the
+settle → load → play sequence, the resume decision table, and each decision with a one-line
+reason. Then implement without stopping unless a decision changes product scope.
+
+## Definition of done (verify each; report which were verified and how)
+- Unit tests, each failing when its fix is reverted:
+  - settling on a page loads and plays it once; settling on the same page again does not
+    refetch; settling on another page and back restarts it.
+  - fast-forward: held sets 2x once despite repeated reports; release sets 1x; the overlay
+    state follows.
+  - resume: tab round trip while playing resumes without reloading; after a manual pause
+    stays paused; leaving mid-load reloads on return.
+  - cell configuration runs once per dequeue, not per progress tick.
+  - audio focus: entering the Feed pauses the Player.
+- In the simulator, each with recorded result:
+  - swipe up/down pages one item, plays it; fling across several pages → one load.
+  - hold → 2x badge, overlays hidden, audio at 2x; while holding, drag vertically → no page
+    change; release → 1x.
+  - a quick swipe never triggers 2x.
+  - tab away and back while playing → continues; pause, tab away and back → stays paused.
+  - Player playing → enter Feed → Player paused; leave Feed → Feed paused.
+  - network failure rate 50%: pages still start playing.
+- Instruments: memory flat over a full scroll to the end and back (Allocations); no
+  main-thread decode (Time Profiler, per-symbol).
+- Report anything not verified explicitly.
+
+## Human checkpoint (at most 5, with exact steps)
+Long-press threshold feel; 2x audio quality; paging feel; on a real device: hold-then-drag
+and fling while audio plays.
+
+## Out of scope now
+Likes, comments, sharing, video, visual polish.
+```
