@@ -4,7 +4,11 @@ verified, or passing, but no build/test/run command ran after the last edit, blo
 and make the model either run it or withdraw the claim.
 
 Catches "compiled != verified" overclaims. It does NOT catch verifying only the newest
-symptom (the gesture saga ran the simulator every time); defect_gate.py targets that.
+symptom (the gesture saga ran the simulator every time); the TASK FRAME injected by
+task_frame.py targets that.
+
+Edits to documentation (Markdown/text files, or anything under a docs/ directory) don't count:
+there is nothing to build or test after them, so they can't make a claim stale.
 """
 import json
 import re
@@ -17,6 +21,15 @@ CLAIM = re.compile(
 )
 RUN = re.compile(r"xcodebuild|swift (?:build|test)|simctl|xctrace|pytest|npm (?:test|run)|make\b|python3? .*test", re.IGNORECASE)
 EDIT_TOOLS = {"Edit", "Write", "NotebookEdit"}
+DOC_SUFFIXES = (".md", ".markdown", ".txt")
+
+
+def is_code_edit(block):
+    if block.get("name") not in EDIT_TOOLS:
+        return False
+    inp = block.get("input", {})
+    path = (inp.get("file_path") or inp.get("notebook_path") or "").lower()
+    return not (path.endswith(DOC_SUFFIXES) or "/docs/" in path)
 
 
 def is_run(block):
@@ -51,7 +64,7 @@ def main():
             continue
         for b in (e.get("message") or {}).get("content") or []:
             if b.get("type") == "tool_use":
-                if b.get("name") in EDIT_TOOLS:
+                if is_code_edit(b):
                     last_edit = i
                 elif is_run(b):
                     last_run = i
