@@ -258,8 +258,8 @@ fixed or kept with a reason; the name search has no unexplained hits; `git statu
 
 ## Prompt 6 — Likes (Tab 1 count, Tab 3 double-tap)
 
-为什么这样写：风险在三处。一是数据分层：歌曲信息、点赞数、"我是否赞过"是三种不同的数据，混成一个字段以后接真后台会返工。二是两个 tab 显示同一个数字，必须只有一个数据源。三是双击和已有的长按、翻页抢手势。写回后台用行业通行的 optimistic update。再次双击取消点赞是你定的交互，和常见做法不同，所以写明。完成后跑 Prompt 2 的验收流程。
-Why: Risk sits in data layering (song metadata, like count, and the viewer's liked state are different kinds of data; merging them means rework against a real backend), one number shown on two tabs (needs one source of truth), and double-tap competing with the existing hold and paging gestures. Write-back uses the standard optimistic update. Double-tap-again-unlikes is a deliberate product choice that differs from the common pattern, so it is stated explicitly. Run the Prompt 2 gate afterwards.
+为什么这样写：风险在三处。一是数据分层：歌曲信息、点赞数、"我是否赞过"是三种不同的数据，混成一个字段以后接真后台会返工。二是两个 tab 显示同一个数字，必须只有一个数据源。三是双击和页面上的按钮抢点击：双击挂错位置，每个按钮都要等双击判定失败才响应。写回后台用行业通行的 optimistic update。再次双击取消点赞是你定的交互，和常见做法不同，所以写明。完成后跑 Prompt 2 的验收流程。
+Why: Risk sits in data layering (song metadata, like count, and the viewer's liked state are different kinds of data; merging them means rework against a real backend), one number shown on two tabs (needs one source of truth), and double-tap competing with the page's buttons (placed wrong, every button tap waits for the double-tap to fail). Write-back uses the standard optimistic update. Double-tap-again-unlikes is a deliberate product choice that differs from the common pattern, so it is stated explicitly. Run the Prompt 2 gate afterwards.
 
 ```text
 # Task: add likes. Tab 1 shows each song's like count; Tab 3 (Feed) likes by double-tap
@@ -298,7 +298,8 @@ Constraints and working method: as in Prompt 1.
 
 ## Decisions for you
 Endpoint paths and payload shape, the store's API, how rows and pages observe it, count
-formatting, how the double-tap recognizer coexists with hold and paging, animation details.
+formatting, how the double-tap coexists with the page's buttons and slider (a tap on them
+must not wait to see whether a second tap follows), animation details.
 
 ## Done
 - Each launch shows new counts in 10...1000; within a launch the same song shows the same
