@@ -253,3 +253,73 @@ A fresh clone builds and every test passes (paste the output); every whole-app s
 Instruments check has a result or "not verified" with a reason; every review finding is
 fixed or kept with a reason; the name search has no unexplained hits; `git status` clean.
 ```
+
+---
+
+## Prompt 6 — Likes (Tab 1 count, Tab 3 double-tap)
+
+为什么这样写：风险在三处。一是数据分层：歌曲信息、点赞数、"我是否赞过"是三种不同的数据，混成一个字段以后接真后台会返工。二是两个 tab 显示同一个数字，必须只有一个数据源。三是双击和已有的长按、翻页抢手势。写回后台用行业通行的 optimistic update。再次双击取消点赞是你定的交互，和常见做法不同，所以写明。完成后跑 Prompt 2 的验收流程。
+Why: Risk sits in data layering (song metadata, like count, and the viewer's liked state are different kinds of data; merging them means rework against a real backend), one number shown on two tabs (needs one source of truth), and double-tap competing with the existing hold and paging gestures. Write-back uses the standard optimistic update. Double-tap-again-unlikes is a deliberate product choice that differs from the common pattern, so it is stated explicitly. Run the Prompt 2 gate afterwards.
+
+```text
+# Task: add likes. Tab 1 shows each song's like count; Tab 3 (Feed) likes by double-tap
+# and by a heart button. Added after Prompt 5; Prompt 4's "Out of scope: Likes" no longer
+# applies. Prerequisite: Prompt 5 done.
+Constraints and working method: as in Prompt 1.
+
+## Product
+- Tab 1: each row shows a heart icon with the song's like count. Display only, no
+  interaction.
+- Tab 3: a heart button with the count on the right edge of each page. Outline heart = not
+  liked by me; filled = liked.
+- Double-tap anywhere on the page toggles: not liked → liked (count +1, filled heart);
+  liked → not liked (count −1, outline heart). Tapping the heart button toggles the same way.
+- Not liked → liked by double-tap plays a short heart animation at the tap location.
+  Unliking plays none.
+- Like state and counts persist for the app's lifetime. A relaunch starts fresh: new counts,
+  nothing liked.
+
+## Key design
+- The API ships three layers per song, as a real backend would: song metadata (title,
+  artist, cover, stream), engagement stats (`likeCount`), and viewer state (`isLiked`).
+  Both the catalog endpoint and the feed endpoint return them. Keep them as separate types
+  on the client, not extra fields on the song.
+- The mock server owns the counts: on launch it assigns each song a random count in
+  10...1000 once, and like/unlike requests update it. Refetching (stale-while-revalidate,
+  the feed endpoint) returns the same numbers; nothing re-randomizes within a launch.
+- Write-back endpoint: set the target state (like = PUT, unlike = DELETE on the song's like
+  resource); idempotent, never "toggle". The mock returns success with no body and goes
+  through the existing simulated network conditions, so it can fail.
+- One client-side likes store is the single source of truth for both tabs, injected from
+  the composition root. Optimistic update: the UI changes immediately; a failed request
+  rolls back to the server's state. Rapid toggles end in the last state the user chose, on
+  screen and on the mock server; a late response from an earlier request never overwrites
+  a newer state.
+
+## Decisions for you
+Endpoint paths and payload shape, the store's API, how rows and pages observe it, count
+formatting, how the double-tap recognizer coexists with hold and paging, animation details.
+
+## Done
+- Each launch shows new counts in 10...1000; within a launch the same song shows the same
+  count on both tabs, including after a refresh. A cold start may show last launch's cached
+  count until revalidation replaces it.
+- Double-tap a not-liked page: heart fills, count +1, animation at the tap point. Double-tap
+  again: heart empties, count −1, no animation. The heart button does the same toggle.
+- Like in Tab 3, switch to Tab 1: that row shows the new count. Swipe away and back, tab
+  away and back: the state is kept.
+- Each change sends exactly one request with the target state; four quick double-taps leave
+  the song not liked on screen and on the mock server.
+- Failure rate 100%: a like rolls back to the previous state and count. Failure rate 50%:
+  the final state always matches the mock server.
+- A double-tap never pages and never triggers 2x; a hold never likes; double-tapping the
+  play/pause button does not like.
+
+## Human checks
+Double-tap feel and animation; on a device: double-tap while audio plays, double-tap right
+after a swipe.
+
+## Out of scope
+Persisting likes across launches, a real backend, dislike / not-interested, comments,
+sharing, like lists.
+```
