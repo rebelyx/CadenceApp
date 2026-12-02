@@ -27,11 +27,25 @@ public final class LibraryViewModel {
 
     private let catalog: SongCatalogFetching
     private let catalogCache: any SongCatalogCaching
+    /// Shared with Reels (single source of truth, created in the composition root), so a like
+    /// there shows up in this list without either feature knowing about the other.
+    private let likes: LikesStore
 
-    public init(catalog: SongCatalogFetching, imageFetcher: any ImageFetching, catalogCache: any SongCatalogCaching) {
+    public init(
+        catalog: SongCatalogFetching,
+        imageFetcher: any ImageFetching,
+        catalogCache: any SongCatalogCaching,
+        likes: LikesStore
+    ) {
         self.catalog = catalog
         self.imageFetcher = imageFetcher
         self.catalogCache = catalogCache
+        self.likes = likes
+    }
+
+    /// `nil` until the server has answered: counts are live data and aren't in the disk cache.
+    public func likeCount(for songID: String) -> Int? {
+        likes.entry(for: songID)?.likeCount
     }
 
     public func load() async {
@@ -45,10 +59,15 @@ public final class LibraryViewModel {
             loadState = .loaded
         }
 
-        if let fetched = try? await catalog.fetchSongs() {
-            songs = fetched
+        let snapshot = likes.snapshotToken()
+        if let fetched = try? await catalog.fetchCatalog() {
+            let fetchedSongs = fetched.map(\.song)
+            songs = fetchedSongs
             loadState = .loaded
-            catalogCache.store(fetched)
+            likes.ingest(fetched, snapshot: snapshot)
+            // Metadata only: stats and viewer state are live, and last launch's "liked" would be
+            // wrong now (see docs/adr/0002-likes.md).
+            catalogCache.store(fetchedSongs)
         } else if songs.isEmpty {
             // No cache and the network (already retried underneath, see
             // `RetryingSongCatalogFetcher`) still failed — genuinely nothing to show.

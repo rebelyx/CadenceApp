@@ -80,6 +80,9 @@ enum AppComposer {
     /// advance the shared queue.
     static func makeDependencies() -> AppDependencies {
         registerAssets()
+        // One store for both tabs: the single source of truth for like counts and the viewer's
+        // liked state, so a like in Reels shows up in the Library list.
+        let likes = makeLikesStore()
         let queueStore = makeQueueStore()
         let playerViewModel = makePlayerViewModel()
         // Wired here, not in `PlayerView.onAppear`: a view's lifecycle is the wrong owner for
@@ -87,15 +90,19 @@ enum AppComposer {
         // No retain cycle: QueueStore holds no reference back to the player.
         playerViewModel.onPlaybackFinished = { queueStore.send(.next) }
         return AppDependencies(
-            libraryViewModel: makeLibraryViewModel(),
+            libraryViewModel: makeLibraryViewModel(likes: likes),
             playerViewModel: playerViewModel,
             queueStore: queueStore,
             carouselImageFetcher: makeCarouselImageFetcher(),
-            reelsViewModel: makeReelsViewModel()
+            reelsViewModel: makeReelsViewModel(likes: likes)
         )
     }
 
-    private static func makeLibraryViewModel() -> LibraryViewModel {
+    private static func makeLikesStore() -> LikesStore {
+        LikesStore(writer: RetryingLikeWriter(upstream: RemoteLikeWriter(session: SimulatedCDNRegistry.makeSimulatedSession())))
+    }
+
+    private static func makeLibraryViewModel(likes: LikesStore) -> LibraryViewModel {
         let session = SimulatedCDNRegistry.makeSimulatedSession()
         return LibraryViewModel(
             catalog: RetryingSongCatalogFetcher(upstream: RemoteSongCatalogFetcher(session: session)),
@@ -103,7 +110,8 @@ enum AppComposer {
                 cache: LRUChunkCache(capacity: 40),
                 upstream: RetryingImageFetcher(upstream: RemoteImageFetcher(session: session))
             ),
-            catalogCache: DiskSongCatalogCache()
+            catalogCache: DiskSongCatalogCache(),
+            likes: likes
         )
     }
 
@@ -142,7 +150,7 @@ enum AppComposer {
     /// `AVEngineAudioPlayer` instance (the whole-file engine, not `StreamingAudioEnginePlayer` —
     /// Reels isn't re-demonstrating chunked/gapless streaming) so switching tabs never fights
     /// `PlayerViewModel`'s engine for the same `AVAudioEngine`.
-    private static func makeReelsViewModel() -> ReelsViewModel {
+    private static func makeReelsViewModel(likes: LikesStore) -> ReelsViewModel {
         let session = SimulatedCDNRegistry.makeSimulatedSession()
         let reelSongIDs: Set<String> = Set((9...17).map { "song\($0)" })
         return ReelsViewModel(
@@ -150,7 +158,8 @@ enum AppComposer {
             imageFetcher: CombineImageFetcher(session: session),
             audioFetcher: CombineAudioFetcher(session: session),
             engine: AVEngineAudioPlayer(),
-            reelSongIDs: reelSongIDs
+            reelSongIDs: reelSongIDs,
+            likes: likes
         )
     }
 }

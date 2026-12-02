@@ -19,8 +19,11 @@ public struct Song: Identifiable, Hashable, Sendable, Codable {
 /// Seam between FeatureLibrary and CoreNetworking — implemented by a real URLSession-backed
 /// fetcher, faked in tests. "Get fresh data"; see `SongCatalogCaching` below for the
 /// separate "remember the last good answer" seam.
+///
+/// Returns `CatalogItem`s, not bare `Song`s: the catalog response carries metadata, engagement
+/// stats, and viewer state as three separate layers (see `Likes.swift`).
 public protocol SongCatalogFetching: Sendable {
-    func fetchSongs() async throws -> [Song]
+    func fetchCatalog() async throws -> [CatalogItem]
 }
 
 /// Persists the last successfully fetched catalog across launches — the disk-cache half of a

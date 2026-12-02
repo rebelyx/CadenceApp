@@ -7,7 +7,11 @@ private final class FailNTimesThenSucceedCatalogFetcher: SongCatalogFetching, @u
     private let lock = NSLock()
     private var remainingFailures: Int
     private var _attemptCount = 0
-    let successSongs = [Song(id: "song1", title: "Test Song", artist: "Test Artist", coverURL: nil, streamURL: URL(string: "cadence-cdn://song1")!)]
+    let successItems = [CatalogItem(
+        song: Song(id: "song1", title: "Test Song", artist: "Test Artist", coverURL: nil, streamURL: URL(string: "cadence-cdn://song1")!),
+        stats: SongStats(likeCount: 42),
+        viewer: SongViewerState(isLiked: false)
+    )]
 
     init(failuresBeforeSuccess: Int) {
         remainingFailures = failuresBeforeSuccess
@@ -15,7 +19,7 @@ private final class FailNTimesThenSucceedCatalogFetcher: SongCatalogFetching, @u
 
     var attemptCount: Int { lock.withLock { _attemptCount } }
 
-    func fetchSongs() async throws -> [Song] {
+    func fetchCatalog() async throws -> [CatalogItem] {
         let shouldFail = lock.withLock { () -> Bool in
             _attemptCount += 1
             guard remainingFailures > 0 else { return false }
@@ -23,7 +27,7 @@ private final class FailNTimesThenSucceedCatalogFetcher: SongCatalogFetching, @u
             return true
         }
         guard !shouldFail else { throw URLError(.networkConnectionLost) }
-        return successSongs
+        return successItems
     }
 }
 
@@ -32,9 +36,9 @@ final class RetryingSongCatalogFetcherTests: XCTestCase {
         let upstream = FailNTimesThenSucceedCatalogFetcher(failuresBeforeSuccess: 2)
         let retrying = RetryingSongCatalogFetcher(upstream: upstream, maxAttempts: 3, baseDelay: 0.01)
 
-        let songs = try await retrying.fetchSongs()
+        let items = try await retrying.fetchCatalog()
 
-        XCTAssertEqual(songs, upstream.successSongs)
+        XCTAssertEqual(items, upstream.successItems)
         XCTAssertEqual(upstream.attemptCount, 3)
     }
 
@@ -43,8 +47,8 @@ final class RetryingSongCatalogFetcherTests: XCTestCase {
         let retrying = RetryingSongCatalogFetcher(upstream: upstream, maxAttempts: 2, baseDelay: 0.01)
 
         do {
-            _ = try await retrying.fetchSongs()
-            XCTFail("expected fetchSongs to throw after exhausting retries")
+            _ = try await retrying.fetchCatalog()
+            XCTFail("expected fetchCatalog to throw after exhausting retries")
         } catch {
             XCTAssertEqual(upstream.attemptCount, 2)
         }

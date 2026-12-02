@@ -19,7 +19,7 @@ public final class CombineSongCatalogFetcher: CombineSongCatalogFetching {
         self.session = session
     }
 
-    public func catalogPublisher() -> AnyPublisher<[Song], Error> {
+    public func catalogPublisher() -> AnyPublisher<[CatalogItem], Error> {
         let url = URL(string: "\(SimulatedCDNRegistry.scheme)://catalog/list")!
         return session.dataTaskPublisher(for: url)
             .tryMap { data, response in
@@ -28,7 +28,7 @@ public final class CombineSongCatalogFetcher: CombineSongCatalogFetching {
                 }
                 return data
             }
-            .decode(type: [Song].self, decoder: JSONDecoder())
+            .decode(type: [CatalogItem].self, decoder: JSONDecoder())
             // `.retry(2)` — Combine's built-in operator, and a real gotcha worth knowing: unlike
             // `RetryingSongCatalogFetcher`'s hand-rolled exponential backoff (Task.sleep between
             // attempts), `.retry(_:)` re-subscribes *immediately*, with no delay whatsoever.

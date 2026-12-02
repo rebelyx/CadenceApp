@@ -11,9 +11,14 @@ private func makeSong(_ id: String) -> Song {
 private struct StubCatalogFetcher: CombineSongCatalogFetching {
     let songs: [Song]
 
-    func catalogPublisher() -> AnyPublisher<[Song], Error> {
-        Just(songs).setFailureType(to: Error.self).eraseToAnyPublisher()
+    func catalogPublisher() -> AnyPublisher<[CatalogItem], Error> {
+        let items = songs.map { CatalogItem(song: $0, stats: SongStats(likeCount: 100), viewer: SongViewerState(isLiked: false)) }
+        return Just(items).setFailureType(to: Error.self).eraseToAnyPublisher()
     }
+}
+
+private struct NoopLikeWriter: LikeWriting {
+    func setLiked(_ isLiked: Bool, songID: String) async throws {}
 }
 
 private struct NoopImageFetcher: CombineImageFetching {
@@ -80,7 +85,8 @@ final class ReelsViewModelTests: XCTestCase {
             imageFetcher: NoopImageFetcher(),
             audioFetcher: StubAudioFetcher(),
             engine: StubEngine(),
-            reelSongIDs: reelIDs
+            reelSongIDs: reelIDs,
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         try await waitUntil { viewModel.songs.count == 9 }
@@ -97,7 +103,8 @@ final class ReelsViewModelTests: XCTestCase {
             imageFetcher: NoopImageFetcher(),
             audioFetcher: audioFetcher,
             engine: engine,
-            reelSongIDs: ["song9"]
+            reelSongIDs: ["song9"],
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         viewModel.songBecameVisible(song)
@@ -119,7 +126,8 @@ final class ReelsViewModelTests: XCTestCase {
             imageFetcher: NoopImageFetcher(),
             audioFetcher: audioFetcher,
             engine: engine,
-            reelSongIDs: ["song9"]
+            reelSongIDs: ["song9"],
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         viewModel.songBecameVisible(song)
@@ -137,7 +145,8 @@ final class ReelsViewModelTests: XCTestCase {
             imageFetcher: NoopImageFetcher(),
             audioFetcher: StubAudioFetcher(),
             engine: engine,
-            reelSongIDs: ["song9"]
+            reelSongIDs: ["song9"],
+            likes: LikesStore(writer: NoopLikeWriter())
         )
         viewModel.songBecameVisible(song)
         // Wait for the ViewModel's own `isPlaying` to catch up, not just the engine's call
@@ -163,7 +172,8 @@ final class ReelsViewModelTests: XCTestCase {
             imageFetcher: NoopImageFetcher(),
             audioFetcher: StubAudioFetcher(),
             engine: engine,
-            reelSongIDs: []
+            reelSongIDs: [],
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         viewModel.setFastForward(true)
@@ -188,7 +198,8 @@ final class ReelsViewModelTests: XCTestCase {
             imageFetcher: NoopImageFetcher(),
             audioFetcher: audioFetcher,
             engine: engine,
-            reelSongIDs: [song.id]
+            reelSongIDs: [song.id],
+            likes: LikesStore(writer: NoopLikeWriter())
         )
     }
 

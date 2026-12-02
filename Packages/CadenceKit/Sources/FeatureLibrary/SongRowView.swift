@@ -28,6 +28,9 @@ import UIKit
 /// 显示一张已经解码完的图。`CarouselPageView`、`ReelsPageView` 的封面同理。
 struct SongRowView: View {
     let song: Song
+    /// Passed in as a value, not read from a store here: the row stays a plain function of its
+    /// inputs, and `LibraryView` is the one place that observes where the number comes from.
+    let likeCount: Int?
     let imageFetcher: any ImageFetching
 
     #if canImport(UIKit)
@@ -47,6 +50,24 @@ struct SongRowView: View {
                 Text(song.artist)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            // Display only. Hidden until the server has answered rather than showing a
+            // placeholder "0", which would read as a real count.
+            if let likeCount {
+                Label {
+                    Text(likeCount, format: .number)
+                        .monospacedDigit()
+                        .contentTransition(.numericText(value: Double(likeCount)))
+                } icon: {
+                    Image(systemName: "heart")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(likeCount) likes")
             }
         }
         .task(id: song.id) {

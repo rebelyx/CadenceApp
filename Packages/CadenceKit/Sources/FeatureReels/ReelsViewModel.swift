@@ -32,6 +32,11 @@ public final class ReelsViewModel: ObservableObject {
     /// observes it the same way it observes playback state, so the controller never has to
     /// push it into cells by hand.
     @Published public private(set) var isFastForwarding = false
+    /// Like counts and liked state, shared with the Library tab. An `@Observable` store, not
+    /// `@Published` state on this `ObservableObject`: it's the app-wide single source of truth,
+    /// and `ReelsPageView` reads it directly — SwiftUI tracks `@Observable` reads in `body` no
+    /// matter which observation style the surrounding view model uses.
+    public let likes: LikesStore
 
     private let catalog: any CombineSongCatalogFetching
     private let imageFetcher: any CombineImageFetching
@@ -53,13 +58,15 @@ public final class ReelsViewModel: ObservableObject {
         imageFetcher: any CombineImageFetching,
         audioFetcher: any CombineAudioFetching,
         engine: any AudioEnginePlaying & PlaybackRateControlling,
-        reelSongIDs: Set<String>
+        reelSongIDs: Set<String>,
+        likes: LikesStore
     ) {
         self.catalog = catalog
         self.imageFetcher = imageFetcher
         self.audioFetcher = audioFetcher
         self.engine = engine
         self.reelSongIDs = reelSongIDs
+        self.likes = likes
         observeEngineState()
         loadCatalog()
     }
@@ -83,15 +90,18 @@ public final class ReelsViewModel: ObservableObject {
     // capture `self` on a non-`Sendable` class), and do the real actor hop with an explicit
     // `Task { @MainActor in ... }` wherever the result needs to reach `@Published` state.
     private func loadCatalog() {
+        let snapshot = likes.snapshotToken()
         catalog.catalogPublisher()
             // The classic "map(handleResponse)" step — narrow the shared 17-song catalog down
             // to just this feed's songs, right in the response-handling chain.
-            .map { @Sendable [reelSongIDs] allSongs in allSongs.filter { reelSongIDs.contains($0.id) } }
+            .map { @Sendable [reelSongIDs] items in items.filter { reelSongIDs.contains($0.song.id) } }
             .sink(
                 receiveCompletion: { @Sendable _ in /* best-effort, matches the rest of the app */ },
-                receiveValue: { @Sendable [weak self] songs in
+                receiveValue: { @Sendable [weak self, snapshot] items in
                     Task { @MainActor in
                         guard let self else { return }
+                        let songs = items.map(\.song)
+                        self.likes.ingest(items, snapshot: snapshot)
                         self.songs = songs
                         self.loadCoverImages(for: songs)
                     }
@@ -230,6 +240,14 @@ public final class ReelsViewModel: ObservableObject {
     /// having it at all.
     public func togglePlayPause() {
         isPlaying ? engine.pause() : engine.play()
+    }
+
+    /// Double-tap on a page, or the heart button: like ↔ unlike. Returns the new liked state
+    /// (`nil` while the song's numbers aren't loaded yet), so the page knows whether to play the
+    /// like animation.
+    @discardableResult
+    public func toggleLike(songID: String) -> Bool? {
+        likes.toggle(songID: songID)
     }
 
     /// Backs the per-page scrub bar — `ReelsPageView` only renders/enables it for whichever

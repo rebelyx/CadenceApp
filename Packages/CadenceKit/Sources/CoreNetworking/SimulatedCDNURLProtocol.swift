@@ -27,6 +27,8 @@ final class SimulatedCDNURLProtocol: URLProtocol, @unchecked Sendable {
             respondWithCatalog()
         case "covers":
             respondWithCover(songID: pathComponents.first)
+        case "api":
+            respondWithAPI(pathComponents: pathComponents)
         default:
             respondWithStreamingEndpoint(songID: host, pathComponents: pathComponents)
         }
@@ -38,6 +40,29 @@ final class SimulatedCDNURLProtocol: URLProtocol, @unchecked Sendable {
             respond(data: data, mimeType: "application/json")
         } catch {
             fail(.cannotParseResponse)
+        }
+    }
+
+    /// `PUT` / `DELETE cadence-cdn://api/songs/<songID>/like` — set the viewer's like on a song.
+    /// 204 No Content on success. The state change happens only if the simulated network lets
+    /// the request through: a failed request must leave the server untouched, or the client's
+    /// rollback would disagree with the server.
+    private func respondWithAPI(pathComponents: [String]) {
+        guard pathComponents.count == 3, pathComponents[0] == "songs", pathComponents[2] == "like" else {
+            respondNotFound()
+            return
+        }
+        let songID = pathComponents[1]
+        let isLiked: Bool
+        switch request.httpMethod {
+        case "PUT": isLiked = true
+        case "DELETE": isLiked = false
+        default:
+            respondNotFound()
+            return
+        }
+        respond(data: Data(), mimeType: "application/json", statusCode: 204) {
+            SimulatedCDNRegistry.shared.setLiked(isLiked, songID: songID)
         }
     }
 
@@ -113,7 +138,15 @@ final class SimulatedCDNURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func stopLoading() {}
 
-    private func respond(data: Data, mimeType: String, conditions: WeakNetworkConditions? = nil) {
+    /// - Parameter applyOnServer: the server-side effect of a write request, run only if the
+    ///   simulated network delivers it; returning `false` answers 404.
+    private func respond(
+        data: Data,
+        mimeType: String,
+        conditions: WeakNetworkConditions? = nil,
+        statusCode: Int = 200,
+        applyOnServer: (@Sendable () -> Bool)? = nil
+    ) {
         let conditions = conditions ?? SimulatedCDNRegistry.shared.conditions
         let delay = conditions.simulatedDelay(forByteCount: data.count)
         let shouldFail = conditions.shouldSimulateFailure()
@@ -123,8 +156,12 @@ final class SimulatedCDNURLProtocol: URLProtocol, @unchecked Sendable {
                 self.fail(.networkConnectionLost)
                 return
             }
+            if let applyOnServer, !applyOnServer() {
+                self.respondNotFound()
+                return
+            }
             guard let url = self.request.url,
-                  let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": mimeType]) else {
+                  let response = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": mimeType]) else {
                 self.fail(.cannotParseResponse)
                 return
             }

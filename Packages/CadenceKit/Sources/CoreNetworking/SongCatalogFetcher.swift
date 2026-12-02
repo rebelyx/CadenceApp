@@ -8,13 +8,13 @@ public final class RemoteSongCatalogFetcher: SongCatalogFetching {
         self.session = session
     }
 
-    public func fetchSongs() async throws -> [Song] {
+    public func fetchCatalog() async throws -> [CatalogItem] {
         let url = URL(string: "\(SimulatedCDNRegistry.scheme)://catalog/list")!
         let (data, response) = try await session.data(from: url)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
-        return try JSONDecoder().decode([Song].self, from: data)
+        return try JSONDecoder().decode([CatalogItem].self, from: data)
     }
 }
 
@@ -34,9 +34,9 @@ public final class RetryingSongCatalogFetcher: SongCatalogFetching {
         self.baseDelay = baseDelay
     }
 
-    public func fetchSongs() async throws -> [Song] {
+    public func fetchCatalog() async throws -> [CatalogItem] {
         try await withRetry(maxAttempts: maxAttempts, baseDelay: baseDelay) {
-            try await upstream.fetchSongs()
+            try await upstream.fetchCatalog()
         }
     }
 }

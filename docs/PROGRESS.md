@@ -6,7 +6,7 @@ Audio files (about 1 GB of WAV) are not in git: keep them in `Cadence/Resources/
 
 Source-of-truth map:
 - Roadmap / track definitions: `MiniApp练手.md` (the user's file; I don't edit it unasked)
-- Architecture: `docs/adr/0001-architecture-overview.md`
+- Architecture: `docs/adr/0001-architecture-overview.md`; likes: `docs/adr/0002-likes.md`
 - Current state: this file, and the code itself
 
 ## Verified on 2026-11-29
@@ -26,6 +26,7 @@ Source-of-truth map:
 | 4 Catalog + async images + cancellation | built | `LibraryView`/`LibraryViewModel`, `.task(id:)` cancellation, `CachingImageFetcher`, `DiskSongCatalogCache` |
 | 5 Instruments (leaks + jank) | done on simulator | one leak and one jank found, fixed, before/after recorded: `docs/perf/README.md`. Animation Hitches and the Leaks cycle view need a real device |
 | 6 Interview narrative | NOT started | — |
+| Likes (Prompt 6) | built | catalog returns `CatalogItem` (metadata / `SongStats` / `SongViewerState`); mock server owns counts (random 10...1000 per launch) and `PUT`/`DELETE api/songs/<id>/like`; one `LikesStore` (CoreDomain) shared by Library rows and the Reels heart button + double-tap |
 | 7 MVVM + Combine + Reels | built | Combine fetchers, `ReelsViewModel` (`ObservableObject`), Reels tab (UIKit `UICollectionView` via `ReelsUIKitScreen`, SwiftUI page content via `UIHostingConfiguration`; SwiftUI-vs-UIKit tradeoff written up at the top of `ReelsCollectionViewController.swift`) |
 
 App shape: three tabs (Library / Player / Reels). Library tap loads the shared `QueueStore` and
@@ -40,7 +41,9 @@ switches to Player; entering Reels pauses Player. Feature modules never import e
 - Effects driven by view lifecycle (`.task`, `onAppear`) must be idempotent: `.task` re-runs on every tab return.
 - Peek carousel: side inset via `contentMargins(for: .scrollContent)` + `scrollPosition(id:anchor: .center)`. Inner `.padding` + anchorless `scrollPosition` made programmatic scrolls stop off-center and made one drag direction spring back.
 - Reels tab round-trip: resume if it was playing (or still loading) when left; a manual pause stays paused. Swiping to another page and back restarts that page.
-- Play/pause buttons show the action (pause while playing), not the state.
+- Play/pause buttons show the action (pause while playing), not the state. The like heart shows state (filled = liked), the common convention for that control.
+- Likes are optimistic with per-song serialized writes; rollback happens only when a song's write queue drains. Catalog snapshots carry a `LikesStore.SnapshotToken` taken before the request; songs written after it are skipped, or a response sent before a like and answered after it would undo the like.
+- Reels double-tap lives on its own layer *under* the page controls. On the whole page it delayed every button tap and swallowed the second of two quick play/pause taps.
 - Combine + `@MainActor`: closures in a `@MainActor` class inherit isolation. Mark Combine closures `@Sendable` and hop with a real `Task { @MainActor in }`.
 - `AVAudioPlayerNode.scheduleBuffer`: use `.dataRendered`, not the default `.dataConsumed`.
 - Don't invent UI tiers (extra screens) just to create a talking point.

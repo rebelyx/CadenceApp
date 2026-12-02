@@ -55,7 +55,11 @@ public struct LibraryView: View {
                     )
                 case .loaded:
                     List(viewModel.songs) { song in
-                        SongRowView(song: song, imageFetcher: viewModel.imageFetcher)
+                        SongRowView(
+                            song: song,
+                            likeCount: viewModel.likeCount(for: song.id),
+                            imageFetcher: viewModel.imageFetcher
+                        )
                             .contentShape(Rectangle())
                             .onTapGesture { onSelectSong(song) }
                     }

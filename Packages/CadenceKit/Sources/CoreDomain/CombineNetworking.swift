@@ -15,7 +15,7 @@ import Foundation
 /// Combine counterpart to `SongCatalogFetching` — same data, fetched and delivered through a
 /// publisher chain instead of `async throws`.
 public protocol CombineSongCatalogFetching: Sendable {
-    func catalogPublisher() -> AnyPublisher<[Song], Error>
+    func catalogPublisher() -> AnyPublisher<[CatalogItem], Error>
 }
 
 /// Combine counterpart to `ImageFetching`.

@@ -27,6 +27,9 @@ struct ReelsPageView: View {
 
     var body: some View {
         let isCurrent = song.id == viewModel.currentSongID
+        // Read from the shared `@Observable` store in `body`, so SwiftUI re-renders this page
+        // when its like state changes — including a change made from another tab.
+        let like = viewModel.likes.entry(for: song.id)
         ReelsPageContent(
             song: song,
             coverData: viewModel.coverImagesBySongID[song.id],
@@ -36,8 +39,10 @@ struct ReelsPageView: View {
             duration: isCurrent ? viewModel.duration : 0,
             pageLabel: pageLabel,
             overlaysHidden: isCurrent && viewModel.isFastForwarding,
+            like: like,
             onTogglePlayPause: { viewModel.togglePlayPause() },
-            onSeek: { viewModel.seek(to: $0) }
+            onSeek: { viewModel.seek(to: $0) },
+            onToggleLike: { viewModel.toggleLike(songID: song.id) }
         )
     }
 
@@ -64,8 +69,15 @@ private struct ReelsPageContent: View {
     let duration: TimeInterval
     let pageLabel: String
     let overlaysHidden: Bool
+    let like: LikesStore.Entry?
     let onTogglePlayPause: () -> Void
     let onSeek: (TimeInterval) -> Void
+    /// Returns the new liked state, or `nil` if the song's numbers aren't loaded yet.
+    let onToggleLike: () -> Bool?
+
+    /// Hearts currently animating, one per not-liked → liked double-tap. View-local: purely
+    /// visual, nothing else needs to know about them.
+    @State private var bursts: [HeartBurst] = []
 
     var body: some View {
         GeometryReader { proxy in
@@ -79,6 +91,32 @@ private struct ReelsPageContent: View {
                     startPoint: .top,
                     endPoint: .bottom
                 )
+
+                // Double-tap anywhere on the page toggles the like. This layer sits *below* the
+                // controls in the ZStack, as a sibling — not as a gesture on the whole page. That
+                // placement is the point: a touch that lands on the play/pause button, the heart
+                // button or the slider is hit-tested to that control and never reaches this
+                // recognizer, so those controls respond immediately and a double-tap on
+                // play/pause stays two play/pause taps.
+                //
+                // The first version attached `.onTapGesture(count: 2)` to the whole page instead,
+                // assuming SwiftUI would give child buttons priority. Measured in the simulator,
+                // it doesn't: every button tap waited for the double-tap to fail before firing
+                // (a visible lag), and the second tap of a quick double-tap on play/pause was
+                // swallowed. The same would happen with a UIKit tap recognizer on the collection
+                // view, which also sees touches on the buttons and delays them while it waits for
+                // a second tap (`delaysTouchesEnded`).
+                //
+                // Non-interactive text drawn above this layer (page label, title) opts out of hit
+                // testing below, so a double-tap on it still reaches this layer. Paging needs no
+                // failure requirement against this recognizer — a tap doesn't move, so it never
+                // competes with the pan; the hold-to-2x recognizer is only recognized after
+                // 0.35 s of holding, by which time a tap has already failed.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2, coordinateSpace: .local) { location in
+                        handleDoubleTap(at: location)
+                    }
 
                 // Top-CENTER page indicator ("2 / 9") — the affordance a full-screen feed always
                 // has, so the viewer knows there's more than one item without swiping
@@ -102,6 +140,7 @@ private struct ReelsPageContent: View {
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
+                .allowsHitTesting(false)
                 .opacity(overlaysHidden ? 0 : 1)
 
                 // Bottom scrub bar + title/artist row + play-state badge. Padding is
@@ -133,6 +172,7 @@ private struct ReelsPageContent: View {
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
 
                         // Was purely decorative at first — looked exactly like a button, tapping
                         // it did nothing. Now a real play/pause toggle for the current song.
@@ -154,6 +194,47 @@ private struct ReelsPageContent: View {
                 .padding(.bottom, max(proxy.safeAreaInsets.bottom, 34) + 70)
                 .opacity(overlaysHidden ? 0 : 1)
 
+                // Right-edge like button: outline = not liked by me, filled = liked. The heart
+                // shows state, not the action — the near-universal convention for a like
+                // control, unlike play/pause; VoiceOver gets the state as `.isSelected`.
+                if let like {
+                    Button {
+                        onToggleLike()
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: like.isLiked ? "heart.fill" : "heart")
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(like.isLiked ? Color.red : Color.white)
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(like.likeCount, format: .number)
+                                .font(.caption.weight(.semibold))
+                                .monospacedDigit()
+                                .contentTransition(.numericText(value: Double(like.likeCount)))
+                        }
+                        .frame(width: 56)
+                        .shadow(color: .black.opacity(0.4), radius: 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Like")
+                    .accessibilityValue("\(like.likeCount) likes")
+                    .accessibilityAddTraits(like.isLiked ? .isSelected : [])
+                    .padding(.trailing, 12)
+                    .padding(.bottom, max(proxy.safeAreaInsets.bottom, 34) + 190)
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomTrailing)
+                    .opacity(overlaysHidden ? 0 : 1)
+                    .animation(.snappy(duration: 0.2), value: like)
+                }
+
+                ZStack {
+                    ForEach(bursts) { burst in
+                        HeartBurstView(tilt: burst.tilt)
+                            .position(burst.location)
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .allowsHitTesting(false)
+
                 // The long-press's own feedback: every other floating control just disappears,
                 // which on its own leaves no indication *why* — a simple centered badge saying
                 // what's actually happening now stands in their place.
@@ -170,6 +251,71 @@ private struct ReelsPageContent: View {
         .foregroundStyle(.white)
         .background(Color.black)
         .animation(.easeInOut(duration: 0.15), value: overlaysHidden)
+    }
+
+    private func handleDoubleTap(at location: CGPoint) {
+        let wasLiked = like?.isLiked
+        guard let isLikedNow = onToggleLike() else { return }
+        // Animation only on not liked → liked, matching the product rule; unliking is quiet.
+        guard wasLiked == false, isLikedNow else { return }
+        let burst = HeartBurst(location: location, tilt: .random(in: -18...18))
+        bursts.append(burst)
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            bursts.removeAll { $0.id == burst.id }
+        }
+    }
+}
+
+private struct HeartBurst: Identifiable {
+    let id = UUID()
+    let location: CGPoint
+    let tilt: Double
+}
+
+/// The double-tap like animation: a heart pops in with a spring at the tap point, holds, then
+/// floats up and fades. Driven by `keyframeAnimator` so scale, opacity and offset each follow
+/// their own timeline from one trigger. `initialValue` is fully transparent on purpose: when
+/// the keyframes finish, the animator falls back to it, so the heart must already be
+/// invisible there rather than snapping back on screen.
+private struct HeartBurstView: View {
+    let tilt: Double
+    @State private var started = false
+
+    private struct Frame {
+        var scale = 0.4
+        var opacity = 0.0
+        var offsetY = 0.0
+    }
+
+    var body: some View {
+        Image(systemName: "heart.fill")
+            .font(.system(size: 100))
+            .foregroundStyle(Color.red.gradient)
+            .shadow(color: .black.opacity(0.3), radius: 8)
+            .rotationEffect(.degrees(tilt))
+            .keyframeAnimator(initialValue: Frame(), trigger: started) { content, frame in
+                content
+                    .scaleEffect(frame.scale)
+                    .opacity(frame.opacity)
+                    .offset(y: frame.offsetY)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    SpringKeyframe(1.0, duration: 0.25, spring: .bouncy(extraBounce: 0.2))
+                    LinearKeyframe(1.0, duration: 0.3)
+                    CubicKeyframe(1.25, duration: 0.3)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(1, duration: 0.06)
+                    LinearKeyframe(1, duration: 0.49)
+                    LinearKeyframe(0, duration: 0.3)
+                }
+                KeyframeTrack(\.offsetY) {
+                    LinearKeyframe(0, duration: 0.55)
+                    CubicKeyframe(-80, duration: 0.3)
+                }
+            }
+            .onAppear { started = true }
     }
 }
 

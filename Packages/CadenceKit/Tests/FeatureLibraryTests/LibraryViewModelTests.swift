@@ -3,16 +3,24 @@ import Foundation
 import XCTest
 @testable import FeatureLibrary
 
+private func catalogItems(_ songs: [Song], likeCount: Int = 100) -> [CatalogItem] {
+    songs.map { CatalogItem(song: $0, stats: SongStats(likeCount: likeCount), viewer: SongViewerState(isLiked: false)) }
+}
+
+private struct NoopLikeWriter: LikeWriting {
+    func setLiked(_ isLiked: Bool, songID: String) async throws {}
+}
+
 private struct StubCatalogFetcher: SongCatalogFetching {
     let result: Result<[Song], Error>
 
-    func fetchSongs() async throws -> [Song] {
-        try result.get()
+    func fetchCatalog() async throws -> [CatalogItem] {
+        catalogItems(try result.get())
     }
 }
 
 /// Lets a test observe view-model state *while* the network fetch is still in flight, by
-/// holding `fetchSongs()` suspended until the test explicitly calls `release()`.
+/// holding `fetchCatalog()` suspended until the test explicitly calls `release()`.
 private final class GatedCatalogFetcher: SongCatalogFetching, @unchecked Sendable {
     private let result: Result<[Song], Error>
     private var continuation: CheckedContinuation<Void, Never>?
@@ -30,13 +38,13 @@ private final class GatedCatalogFetcher: SongCatalogFetching, @unchecked Sendabl
         continuation?.resume()
     }
 
-    func fetchSongs() async throws -> [Song] {
+    func fetchCatalog() async throws -> [CatalogItem] {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             lock.lock()
             self.continuation = continuation
             lock.unlock()
         }
-        return try result.get()
+        return catalogItems(try result.get())
     }
 }
 
@@ -73,7 +81,8 @@ final class LibraryViewModelTests: XCTestCase {
         let viewModel = LibraryViewModel(
             catalog: StubCatalogFetcher(result: .success([])),
             imageFetcher: NoopImageFetcher(),
-            catalogCache: StubCatalogCache()
+            catalogCache: StubCatalogCache(),
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         XCTAssertEqual(viewModel.loadState, .loading)
@@ -85,7 +94,8 @@ final class LibraryViewModelTests: XCTestCase {
         let viewModel = LibraryViewModel(
             catalog: StubCatalogFetcher(result: .success([sampleSong])),
             imageFetcher: NoopImageFetcher(),
-            catalogCache: cache
+            catalogCache: cache,
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         await viewModel.load()
@@ -96,11 +106,30 @@ final class LibraryViewModelTests: XCTestCase {
         XCTAssertEqual(cache.stored, [sampleSong])
     }
 
+    /// The fetched stats land in the shared store, which is where the row's number comes from.
+    func testLoadPublishesLikeCountsThroughTheSharedStore() async {
+        let likes = LikesStore(writer: NoopLikeWriter())
+        let viewModel = LibraryViewModel(
+            catalog: StubCatalogFetcher(result: .success([sampleSong])),
+            imageFetcher: NoopImageFetcher(),
+            catalogCache: StubCatalogCache(),
+            likes: likes
+        )
+        XCTAssertNil(viewModel.likeCount(for: sampleSong.id), "no number before the server answers")
+
+        await viewModel.load()
+        XCTAssertEqual(viewModel.likeCount(for: sampleSong.id), 100)
+
+        likes.toggle(songID: sampleSong.id) // a like made elsewhere, e.g. in Reels
+        XCTAssertEqual(viewModel.likeCount(for: sampleSong.id), 101)
+    }
+
     func testLoadFailureWithNoCachePreservesEmptySongsAndMarksFailed() async {
         let viewModel = LibraryViewModel(
             catalog: StubCatalogFetcher(result: .failure(URLError(.networkConnectionLost))),
             imageFetcher: NoopImageFetcher(),
-            catalogCache: StubCatalogCache()
+            catalogCache: StubCatalogCache(),
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         await viewModel.load()
@@ -116,12 +145,13 @@ final class LibraryViewModelTests: XCTestCase {
         let viewModel = LibraryViewModel(
             catalog: fetcher,
             imageFetcher: NoopImageFetcher(),
-            catalogCache: StubCatalogCache(cached: [staleSong])
+            catalogCache: StubCatalogCache(cached: [staleSong]),
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         let loadTask = Task { await viewModel.load() }
         // Give `load()` a chance to run its synchronous cache-hydration step and reach the
-        // `await` inside `fetchSongs()`, without waiting for the network fetch to resolve.
+        // `await` inside `fetchCatalog()`, without waiting for the network fetch to resolve.
         try? await Task.sleep(for: .milliseconds(50))
 
         XCTAssertEqual(viewModel.loadState, .loaded)
@@ -139,7 +169,8 @@ final class LibraryViewModelTests: XCTestCase {
         let viewModel = LibraryViewModel(
             catalog: StubCatalogFetcher(result: .failure(URLError(.networkConnectionLost))),
             imageFetcher: NoopImageFetcher(),
-            catalogCache: StubCatalogCache(cached: [staleSong])
+            catalogCache: StubCatalogCache(cached: [staleSong]),
+            likes: LikesStore(writer: NoopLikeWriter())
         )
 
         await viewModel.load()
