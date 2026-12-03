@@ -7,6 +7,9 @@ in code comments at the code they explain, not in separate docs.
 ## Docs
 - `docs/` holds only `prompts.md` and `industry-keywords.md`, both maintained on request.
   Don't add status, progress, verification or architecture files: report those in the reply.
+- `README.md` is for outside reviewers (why the project exists, what is mocked, where to
+  give input). A change that makes a claim in it wrong (a feature, a file name, a known gap)
+  updates it in the same commit.
 
 ## Build and test
 - `swift build` / `swift test` on the host fail ("invalid manifest format"). Run tests with
