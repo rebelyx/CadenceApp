@@ -16,4 +16,6 @@ in code comments at the code they explain, not in separate docs.
   sandbox off.
 - `xcodebuild build` does not install: `xcrun simctl install` before launching
   (`seanxie.Cadence`). Simulator tap coordinates are points (pixels / 3).
-- The bundled audio (~1 GB of WAV) is not in git: it lives in `Cadence/Resources/Audio/`.
+- Bundled audio is committed as mono 22.05 kHz 16-bit PCM WAV (~250 MB total, largest ~29 MB,
+  under GitHub's 100 MB file limit). It must stay linear PCM WAV: the streaming engine slices
+  PCM frames by byte range, so a compressed format would break it.

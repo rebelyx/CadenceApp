@@ -94,7 +94,7 @@ final class SimulatedCDNURLProtocol: URLProtocol, @unchecked Sendable {
                 return
             }
             // `SimulatedCDNRegistry.shared.conditions`' 400KB/s cap was calibrated for
-            // ~1-second chunks and cover thumbnails, not a whole ~60MB WAV file — applying it
+            // ~1-second chunks and cover thumbnails, not a whole WAV file (up to ~29MB) — applying it
             // here would make "tap the tab and it auto-plays" take *minutes*, which isn't how
             // any real streaming app behaves either (they all progressively buffer, never
             // block on the full asset). Keep the same failure rate (so retry still has
