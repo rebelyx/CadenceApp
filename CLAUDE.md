@@ -7,8 +7,6 @@ in code comments at the code they explain, not in separate docs.
 ## Docs
 - `docs/` holds only `prompts.md` and `industry-keywords.md`, both maintained on request.
   Don't add status, progress, verification or architecture files: report those in the reply.
-- `docs/ai-coding-interview-playbook.md` and `MiniApp练手.md` are the user's reference
-  files. Don't edit them.
 
 ## Build and test
 - `swift build` / `swift test` on the host fail ("invalid manifest format"). Run tests with
