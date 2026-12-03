@@ -66,7 +66,8 @@ public final class LibraryViewModel {
             loadState = .loaded
             likes.ingest(fetched, snapshot: snapshot)
             // Metadata only: stats and viewer state are live, and last launch's "liked" would be
-            // wrong now (see docs/adr/0002-likes.md).
+            // wrong now. The cache's job is "never show an empty list", which metadata alone
+            // does; counts appear once the server answers.
             catalogCache.store(fetchedSongs)
         } else if songs.isEmpty {
             // No cache and the network (already retried underneath, see

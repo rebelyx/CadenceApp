@@ -1,7 +1,10 @@
-# Prompts — "if we did it again" (v2)
+# Prompts — "if we did it again"
 
-以 `prompts_1.md` 为底的精简版：通用的工作方式只在 Prompt 1 写一次；能被验收场景覆盖的、只针对某个历史 bug 的禁令删掉；只用真正的行业词，其余写成行为。
-A trimmed version of `prompts_1.md`: the working method is stated once in Prompt 1; prohibitions that only targeted one past bug are dropped where a done scenario already covers the behavior; only real industry terms are used, everything else is written as behavior.
+通用的工作方式只在 Prompt 1 写一次；只针对某个历史 bug 的禁令，能被验收场景覆盖的就不写；只用真正的行业词，其余写成行为。
+The working method is stated once in Prompt 1; a prohibition that only targeted one past bug is left out when a done scenario already covers the behavior; only real industry terms are used, everything else is written as behavior.
+
+文档只留两种会被一直维护的：代码旁边的注释（改代码时就在眼前），和每次会话都会自动加载的 `CLAUDE.md`。状态、验收证据、进度不写成文件，写在回复里，因为这些写成文件没有人去更新，下一步开发就会让它们过时。
+Only two kinds of written record survive: comments next to the code (in view whenever the code changes) and `CLAUDE.md` (loaded into every session). Status, verification evidence, and progress go in the reply, not in files: nothing keeps such files current, and the next change makes them wrong.
 
 ---
 
@@ -38,8 +41,12 @@ Keep module boundaries open for Tabs 2/3; build nothing else for them.
 Module graph, type names, cache eviction, prefetch threshold, loading / empty / error UI.
 
 ## How we work (applies to every later prompt too)
-- Before code, write your decisions into docs/ARCHITECTURE.md, one-line reason each. Then
-  implement without stopping unless a decision changes product scope.
+- Before code, list your decisions in your reply, one-line reason each. Then implement
+  without stopping unless a decision changes product scope.
+- Record each decision where it takes effect: a comment at that code with the reason and
+  the rejected alternative. Repo-wide rules and environment facts go in CLAUDE.md, a few
+  lines each. Create no other docs. A change that makes a comment or a CLAUDE.md line wrong
+  fixes it in the same commit.
 - Check every Done item yourself: a test where it is testable (the test must fail with the
   fix reverted), the simulator where it is UI behavior, Instruments numbers for performance.
   Say plainly which items you could not verify and why.
@@ -69,12 +76,13 @@ Why this step exists: the agent's dominant failure mode is a confident false "do
 # Task: acceptance gate for Tab 1. Do not start Tab 2.
 
 ## Goal
-Establish with evidence that Tab 1 meets docs/ARCHITECTURE.md and Prompt 1's Done list.
+Establish with evidence that Tab 1 meets Prompt 1's Key design and Done lists and the
+decisions recorded in code comments and CLAUDE.md.
 Fix what fails.
 
 ## Steps
 1. Independent review: spawn a reviewer that has not seen your conclusions. Give it the code,
-   docs/ARCHITECTURE.md, and Prompt 1's Key design and Done lists. Ask for violations, each
+   CLAUDE.md, and Prompt 1's Key design and Done lists. Ask for violations, each
    with file:line and a concrete failing scenario. Do not give it your own assessment.
 2. For each finding: reproduce it (test or simulator) before fixing. Classify it as design
    violation, bug, or style. Fix violations and bugs; record style findings without fixing.
@@ -83,8 +91,9 @@ Fix what fails.
 3. Adversarial runtime checks in the simulator, each with recorded observed behavior:
    failure rate 50%; 2 s latency; fling to the end and back repeatedly; relaunch offline;
    simulated memory warning.
-4. Write docs/VERIFICATION.md: one row per Done item → evidence (test name / simulator
-   steps / Instruments number) → verified or not verified + why.
+4. In your reply, one row per Done item → evidence (test name / simulator steps /
+   Instruments number) → verified or not verified + why. Do not save it as a file: it
+   describes this commit only, and the tests are the evidence that stays true later.
 
 ## Human checkpoint
 End with at most 5 checks only a human can judge (scroll feel, thumbnail pop-in, real-device
@@ -245,8 +254,10 @@ rejected alternative; add missing ones, trim none.
 - Commit messages: one line, no attribution trailers.
 
 ## Docs
-ARCHITECTURE.md matches the code. VERIFICATION.md covers every Done item from Prompts 1, 3,
-4 and this one. PROGRESS.md holds only settled rules and open items.
+Every comment and CLAUDE.md line matches the code: each type, file and path it names exists,
+and each runtime claim in it was run. Fix or delete the ones that don't. No status,
+verification or progress files exist in the repo; the evidence for this prompt's Done list
+is in your reply.
 
 ## Done
 A fresh clone builds and every test passes (paste the output); every whole-app step and

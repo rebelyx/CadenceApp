@@ -11,6 +11,21 @@ import Foundation
 /// only ever see the CoreDomain protocols injected here; `FeatureLibrary`/`FeaturePlayer`/
 /// `FeatureReels` never import each other, and every cross-feature wire-up (which fetcher, which
 /// cache, which cache *instance*) happens only in this one file.
+///
+/// Why the layers are drawn this way:
+/// - Plain constructor injection, no DI container: at this scale a container adds indirection
+///   without paying for itself, and explicit constructors keep the wiring greppable.
+/// - The audio engine sits behind `AudioEnginePlaying` in its own module because
+///   `AVAudioEngine`/`AVAudioSession` are hardware-backed and awkward to build in a unit test;
+///   behind the protocol, `PlayerViewModel` is tested against a fake engine.
+/// - Caches are never visible to Feature code: hit/miss/eviction is "how do we serve this fast a
+///   second time", a detail of fetching. A cache-checking decorator sits behind the fetching
+///   protocol and is composed here, so a view model can't get eviction wrong.
+/// - No app-wide MVI: Action/Reducer boilerplate pays off only where a screen has many
+///   interdependent transitions. The playback queue is that screen (`PlaybackQueue.applying(_:)`
+///   is its reducer); the list and transport controls stay plain MVVM.
+/// - Core modules never import each other; this file is the only place they all meet, so it is
+///   the only place a dependency cycle between them could be introduced.
 @MainActor
 enum AppComposer {
     private struct CatalogEntry {

@@ -47,8 +47,8 @@ public struct StreamDescriptor: Sendable, Equatable, Codable {
 
 /// Cache-then-network decorator. Lives here (not in the App target) because it only touches
 /// CoreDomain protocols — no AVFoundation, no URLSession — so it's testable with two fakes and
-/// keeps CoreCache/CoreNetworking as siblings that never depend on each other (see the
-/// architecture ADR, `docs/adr/0001-architecture-overview.md`).
+/// keeps CoreCache/CoreNetworking as siblings that never depend on each other (the layering
+/// rules are written up at the top of `AppComposer`).
 public final class CachingChunkStreamer: ChunkStreaming {
     private let cache: any ChunkCaching
     private let upstream: any ChunkStreaming
